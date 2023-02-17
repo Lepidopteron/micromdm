@@ -15,7 +15,7 @@ import (
 	"github.com/micromdm/micromdm/mdm"
 	"github.com/micromdm/micromdm/platform/command"
 	"github.com/micromdm/micromdm/platform/pubsub"
-	"github.com/micromdm/micromdm/platform/queue"
+	queue "github.com/micromdm/micromdm/platform/queue"
 )
 
 type Store struct {
@@ -47,6 +47,28 @@ func (db *Store) Next(ctx context.Context, resp mdm.Response) ([]byte, error) {
 		return nil, nil
 	}
 	return cmd.Payload, nil
+}
+
+func (db *Store) Clear(ctx context.Context, event mdm.CheckinEvent) error {
+	udid := event.Command.UDID
+	if event.Command.UserID != "" {
+		udid = event.Command.UserID
+	}
+	if event.Command.EnrollmentID != "" {
+		udid = event.Command.EnrollmentID
+	}
+
+	dc, err := db.DeviceCommand(ctx, udid)
+	if isNotFound(err) {
+		return nil
+	} else if err != nil {
+		return errors.Wrapf(err, "get device to clear queue, udid: %s", udid)
+	}
+
+	dc.Commands = nil
+	dc.NotNow = nil
+
+	return db.Save(ctx, dc)
 }
 
 func (db *Store) nextCommand(ctx context.Context, resp mdm.Response) (*queue.Command, error) {
@@ -137,8 +159,12 @@ func (db *Store) nextCommand(ctx context.Context, resp mdm.Response) (*queue.Com
 		}
 	}
 
-	if err := db.Save(ctx, dc); err != nil {
-		return nil, err
+	// we only need to Save if there are command queue changes such as
+	// NowNow and Acknowledged responses or a new popped command.
+	if resp.Status != "Idle" || cmd != nil {
+		if err := db.Save(ctx, dc); err != nil {
+			return nil, err
+		}
 	}
 
 	return cmd, nil
@@ -272,18 +298,13 @@ func (db *Store) pollCommands(ctx context.Context, pubsub pubsub.PublishSubscrib
 					"request_type", ev.Payload.Command.RequestType,
 				)
 
-				cq := new(queue.QueueCommandQueued)
-				cq.DeviceUDID = ev.DeviceUDID
-				cq.CommandUUID = ev.Payload.CommandUUID
-
-				msgBytes, err := queue.MarshalQueuedCommand(cq)
+				err = PublishCommandQueued(pubsub, ev.DeviceUDID, ev.Payload.CommandUUID)
 				if err != nil {
-					level.Info(db.logger).Log("msg", "marshal queued command", "err", err)
+					level.Info(db.logger).Log(
+						"msg", "publish command to queued topic",
+						"err", err,
+					)
 					continue
-				}
-
-				if err := pubsub.Publish(context.TODO(), queue.CommandQueuedTopic, msgBytes); err != nil {
-					level.Info(db.logger).Log("msg", "publish command to queued topic", "err", err)
 				}
 			}
 		}
@@ -297,4 +318,17 @@ func isNotFound(err error) bool {
 		return true
 	}
 	return false
+}
+
+func PublishCommandQueued(pub pubsub.Publisher, udid, uuid string) error {
+	cq := new(queue.QueueCommandQueued)
+	cq.DeviceUDID = udid
+	cq.CommandUUID = uuid
+
+	msgBytes, err := queue.MarshalQueuedCommand(cq)
+	if err != nil {
+		return err
+	}
+
+	return pub.Publish(context.TODO(), queue.CommandQueuedTopic, msgBytes)
 }

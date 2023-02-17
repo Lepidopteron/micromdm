@@ -3,53 +3,53 @@ package pg
 
 import (
 	"context"
-	"fmt"
-	"strings"
-	"time"
 	"database/sql"
+	"fmt"
 	"github.com/jmoiron/sqlx"
 	sq "gopkg.in/Masterminds/squirrel.v1"
-	
+	"strings"
+	"time"
+
 	"github.com/go-kit/kit/log"
 	"github.com/go-kit/kit/log/level"
 	"github.com/groob/plist"
-	"github.com/pkg/errors"
 	_ "github.com/lib/pq"
+	"github.com/pkg/errors"
 
 	"github.com/micromdm/micromdm/mdm"
 	"github.com/micromdm/micromdm/platform/command"
-	"github.com/micromdm/micromdm/platform/queue"
 	"github.com/micromdm/micromdm/platform/pubsub"
+	"github.com/micromdm/micromdm/platform/queue"
 )
 
 const (
 	DeviceCommandBucket = "mdm.DeviceCommands"
-	CommandQueuedTopic = "mdm.CommandQueued"
-	
+	CommandQueuedTopic  = "mdm.CommandQueued"
+
 	DeviceCommandTable = "device_commands"
-	CommandQueueTable = "command_queue"
+	CommandQueueTable  = "command_queue"
 )
 
 type Store struct {
-	db *sqlx.DB
-	logger log.Logger
+	db             *sqlx.DB
+	logger         log.Logger
 	withoutHistory bool
 }
 
 type PGCommand struct {
-	UUID    string			`db:"uuid"`
-	DeviceUDID string		`db:"device_udid"`
-	Payload []byte			`db:"payload"`
+	UUID       string `db:"uuid"`
+	DeviceUDID string `db:"device_udid"`
+	Payload    []byte `db:"payload"`
 
-	CreatedAt    time.Time 	`db:"created_at"`
-	LastSentAt   time.Time 	`db:"last_sent_at"`
-	Acknowledged time.Time 	`db:"acknowledged_at"`
+	CreatedAt    time.Time `db:"created_at"`
+	LastSentAt   time.Time `db:"last_sent_at"`
+	Acknowledged time.Time `db:"acknowledged_at"`
 
-	TimesSent int 			`db:"times_sent"`
+	TimesSent int `db:"times_sent"`
 
-	LastStatus     string 	`db:"last_status"`
-	FailureMessage []byte 	`db:"failure_message"`
-	Order			int		`db:"command_order"`
+	LastStatus     string `db:"last_status"`
+	FailureMessage []byte `db:"failure_message"`
+	Order          int    `db:"command_order"`
 }
 
 func command_columns() []string {
@@ -92,18 +92,40 @@ func (db *Store) Next(ctx context.Context, resp mdm.Response) ([]byte, error) {
 	return cmd.Payload, nil
 }
 
+func (db *Store) Clear(ctx context.Context, event mdm.CheckinEvent) error {
+	udid := event.Command.UDID
+	if event.Command.UserID != "" {
+		udid = event.Command.UserID
+	}
+	if event.Command.EnrollmentID != "" {
+		udid = event.Command.EnrollmentID
+	}
+
+	dc, err := db.DeviceCommand(ctx, udid)
+	if isNotFound(err) {
+		return nil
+	} else if err != nil {
+		return errors.Wrapf(err, "get device to clear queue, udid: %s", udid)
+	}
+
+	dc.Commands = nil
+	dc.NotNow = nil
+
+	return db.Save(ctx, dc)
+}
+
 func (db *Store) nextCommand(ctx context.Context, resp mdm.Response) (*queue.Command, error) {
 	udid := resp.UDID
 	if resp.UserID != nil {
 		// use the user id for user level commands
 		udid = *resp.UserID
 	}
-	
+
 	update_error := db.UpdateCommandStatus(ctx, resp)
 	if update_error != nil {
 		return nil, update_error
 	}
-	
+
 	dc, err := db.DeviceCommand(ctx, udid)
 	if err != nil {
 		if isNotFound(err) {
@@ -111,7 +133,7 @@ func (db *Store) nextCommand(ctx context.Context, resp mdm.Response) (*queue.Com
 		}
 		return nil, errors.Wrapf(err, "get device command from queue, udid: %s", resp.UDID)
 	}
-	
+
 	var cmd *queue.Command
 	switch resp.Status {
 	case "NotNow":
@@ -138,7 +160,7 @@ func (db *Store) nextCommand(ctx context.Context, resp mdm.Response) (*queue.Com
 	case "Error":
 		// move to failed, send next
 		x, a := cut(dc.Commands, resp.CommandUUID)
-	
+
 		dc.Commands = a
 		if x == nil { // must've already bin ackd
 			break
@@ -164,8 +186,7 @@ func (db *Store) nextCommand(ctx context.Context, resp mdm.Response) (*queue.Com
 	default:
 		return nil, fmt.Errorf("unknown response status: %s", resp.Status)
 	}
-	
-	
+
 	// pop the first command from the queue and add it to the end.
 	// If the regular queue is empty, send a command that got
 	// refused with NotNow before.
@@ -206,10 +227,10 @@ func cut(all []queue.Command, uuid string) (*queue.Command, []queue.Command) {
 
 func SetupDB(db *sqlx.DB) error {
 	// Required for TIMESTAMP DEFAULT 0
-	_,err := db.Exec(`SET sql_mode = '';`)
+	_, err := db.Exec(`SET sql_mode = '';`)
 
 	// "github.com/micromdm/micromdm/platform/queue/internal/devicecommandproto"
-	_,err = db.Exec(`CREATE TABLE IF NOT EXISTS `+DeviceCommandTable+` (
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS ` + DeviceCommandTable + ` (
 	    uuid VARCHAR(40) PRIMARY KEY,
 	    device_udid VARCHAR(40) NOT NULL,
 	    payload bytea DEFAULT NULL,
@@ -223,15 +244,15 @@ func SetupDB(db *sqlx.DB) error {
 	);`)
 
 	if err != nil {
-	   return errors.Wrap(err, "creating "+DeviceCommandTable+" sql table failed")
+		return errors.Wrap(err, "creating "+DeviceCommandTable+" sql table failed")
 	}
-	
+
 	return nil
 }
 
 func NewQueue(db *sqlx.DB, pubsub pubsub.PublishSubscriber, opts ...Option) (*Store, error) {
 	SetupDB(db)
-	
+
 	datastore := &Store{db: db, logger: log.NewNopLogger()}
 	for _, fn := range opts {
 		fn(datastore)
@@ -246,28 +267,28 @@ func NewQueue(db *sqlx.DB, pubsub pubsub.PublishSubscriber, opts ...Option) (*St
 }
 
 func (db *Store) SaveCommand(ctx context.Context, cmd queue.Command, deviceUDID string, order int) error {
-	// Make sure we take the time offset into account for "zero" dates	
+	// Make sure we take the time offset into account for "zero" dates
 	t := time.Now()
 	_, offset := t.Zone()
 
 	// Don't multiply by zero
-	if (offset <= 0) {
+	if offset <= 0 {
 		offset = 1
 	}
 	var min_timestamp_sec int64 = int64(offset) * 60 * 60 * 24
-	
-	if (cmd.CreatedAt.IsZero() || cmd.CreatedAt.Unix() < min_timestamp_sec) {
+
+	if cmd.CreatedAt.IsZero() || cmd.CreatedAt.Unix() < min_timestamp_sec {
 		cmd.CreatedAt = time.Unix(min_timestamp_sec, 0)
 	}
-	
-	if (cmd.LastSentAt.IsZero() || cmd.LastSentAt.Unix() < min_timestamp_sec) {
+
+	if cmd.LastSentAt.IsZero() || cmd.LastSentAt.Unix() < min_timestamp_sec {
 		cmd.LastSentAt = time.Unix(min_timestamp_sec, 0)
 	}
-	
-	if (cmd.Acknowledged.IsZero() || cmd.Acknowledged.Unix() < min_timestamp_sec) {
+
+	if cmd.Acknowledged.IsZero() || cmd.Acknowledged.Unix() < min_timestamp_sec {
 		cmd.Acknowledged = time.Unix(min_timestamp_sec, 0)
 	}
-	
+
 	updateQuery, args, err := sq.StatementBuilder.
 		PlaceholderFormat(sq.Dollar).
 		Update(DeviceCommandTable).
@@ -286,7 +307,7 @@ func (db *Store) SaveCommand(ctx context.Context, cmd queue.Command, deviceUDID 
 	if err != nil {
 		return errors.Wrap(err, "building update query for command save")
 	}
-	
+
 	updateQuery = strings.Replace(updateQuery, DeviceCommandTable, "", -1)
 
 	query, args, err := sq.StatementBuilder.
@@ -307,13 +328,13 @@ func (db *Store) SaveCommand(ctx context.Context, cmd queue.Command, deviceUDID 
 		).
 		Suffix(updateQuery).
 		ToSql()
-	
+
 	if err != nil {
 		return errors.Wrap(err, "building command save query")
 	}
-	
+
 	_, err = db.db.ExecContext(ctx, query, args...)
-	
+
 	return errors.Wrap(err, "exec command save in pg")
 }
 
@@ -321,7 +342,7 @@ func (db *Store) Save(ctx context.Context, cmd *queue.DeviceCommand) error {
 	SetupDB(db.db)
 
 	var err error
-	
+
 	for i, _command := range cmd.Commands {
 		err = db.SaveCommand(ctx, _command, cmd.DeviceUDID, i)
 		if err != nil {
@@ -433,7 +454,6 @@ func isNotFound(err error) bool {
 	return false
 }
 
-
 type deviceCommandNotFoundErr struct{}
 
 func (e deviceCommandNotFoundErr) Error() string {
@@ -443,7 +463,6 @@ func (e deviceCommandNotFoundErr) Error() string {
 func (e deviceCommandNotFoundErr) NotFound() bool {
 	return true
 }
-
 
 /*
 func (deviceCommand *queue.DeviceCommand) marshalPGCommand() []PGCommand {
@@ -463,48 +482,48 @@ func (db *Store) UpdateCommandStatus(ctx context.Context, resp mdm.Response) err
 	if err != nil {
 		return errors.Wrap(err, "building update query for command save")
 	}
-	
+
 	return errors.Wrap(err, "exec command save in pg")
 }
 
 func UnmarshalPGCommand(udid string, pgCommands []PGCommand) (queue.DeviceCommand, error) {
-	
-	var dev = queue.DeviceCommand {
+
+	var dev = queue.DeviceCommand{
 		DeviceUDID: udid,
 	}
-	
+
 	for _, command := range pgCommands {
 		if command.DeviceUDID == udid {
-			var cmd = queue.Command {
-				UUID:         	command.UUID,
-				Payload:      	command.Payload,
-				CreatedAt:    	command.CreatedAt,
-				LastSentAt:   	command.LastSentAt,
-				Acknowledged: 	command.Acknowledged,
-	
-				TimesSent: 		command.TimesSent,
-	
+			var cmd = queue.Command{
+				UUID:         command.UUID,
+				Payload:      command.Payload,
+				CreatedAt:    command.CreatedAt,
+				LastSentAt:   command.LastSentAt,
+				Acknowledged: command.Acknowledged,
+
+				TimesSent: command.TimesSent,
+
 				LastStatus:     command.LastStatus,
 				FailureMessage: command.FailureMessage,
 			}
-			
+
 			switch cmd.LastStatus {
 			case "NotNow":
 				dev.NotNow = append(dev.NotNow, cmd)
-		
+
 			case "Acknowledged":
 				dev.Completed = append(dev.Completed, cmd)
-				
+
 			case "Error":
 				dev.Failed = append(dev.Failed, cmd)
-						
+
 			case "CommandFormatError":
 				dev.Failed = append(dev.Failed, cmd)
-		
+
 			case "Idle":
 				// will send next command below
 				dev.Commands = append(dev.Commands, cmd)
-		
+
 			default:
 				// Not yet classified
 				dev.Commands = append(dev.Commands, cmd)

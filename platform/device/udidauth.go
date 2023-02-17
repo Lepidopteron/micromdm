@@ -17,20 +17,22 @@ type UDIDCertAuthStore interface {
 	GetUDIDCertHash(ctx context.Context, udid []byte) ([]byte, error)
 }
 
-func UDIDCertAuthMiddleware(store UDIDCertAuthStore, logger log.Logger) mdm.Middleware {
+func UDIDCertAuthMiddleware(store UDIDCertAuthStore, logger log.Logger, warnOnly bool) mdm.Middleware {
 	return func(next mdm.Service) mdm.Service {
 		return &udidCertAuthMiddleware{
-			store:  store,
-			next:   next,
-			logger: logger,
+			store:    store,
+			next:     next,
+			logger:   logger,
+			warnOnly: warnOnly,
 		}
 	}
 }
 
 type udidCertAuthMiddleware struct {
-	store  UDIDCertAuthStore
-	next   mdm.Service
-	logger log.Logger
+	store    UDIDCertAuthStore
+	next     mdm.Service
+	logger   log.Logger
+	warnOnly bool
 }
 
 func hashCertRaw(c []byte) []byte {
@@ -77,38 +79,38 @@ func (mw *udidCertAuthMiddleware) Acknowledge(ctx context.Context, req mdm.Ackno
 	if err != nil {
 		return nil, err
 	}
-	if !matched {
+	if !matched && !mw.warnOnly {
 		return nil, errors.New("device certifcate UDID mismatch")
 	}
 	return mw.next.Acknowledge(ctx, req)
 }
 
-func (mw *udidCertAuthMiddleware) Checkin(ctx context.Context, req mdm.CheckinEvent) error {
+func (mw *udidCertAuthMiddleware) Checkin(ctx context.Context, req mdm.CheckinEvent) ([]byte, error) {
 	// only validate device enrollments, user enrollments should be separate.
 	if req.Command.EnrollmentID != "" {
 		return mw.next.Checkin(ctx, req)
 	}
 	devcert, err := mdm.DeviceCertificateFromContext(ctx)
 	if err != nil {
-		return errors.Wrap(err, "error retrieving device certificate")
+		return nil, errors.Wrap(err, "error retrieving device certificate")
 	}
 	switch req.Command.MessageType {
 	case "Authenticate":
 		// unconditionally save the cert hash on Authenticate message
 		if err := mw.store.SaveUDIDCertHash(ctx, []byte(req.Command.UDID), hashCertRaw(devcert.Raw)); err != nil {
-			return err
+			return nil, err
 		}
 		return mw.next.Checkin(ctx, req)
-	case "TokenUpdate", "CheckOut":
+	case "TokenUpdate", "CheckOut", "GetBootstrapToken", "SetBootstrapToken":
 		matched, err := mw.validateUDIDCertAuth(ctx, []byte(req.Command.UDID), hashCertRaw(devcert.Raw))
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if !matched {
-			return errors.New("device certifcate UDID mismatch")
+		if !matched && !mw.warnOnly {
+			return nil, errors.New("device certifcate UDID mismatch")
 		}
 		return mw.next.Checkin(ctx, req)
 	default:
-		return errors.Errorf("unknown checkin message type %s", req.Command.MessageType)
+		return nil, errors.Errorf("unknown checkin message type %s", req.Command.MessageType)
 	}
 }

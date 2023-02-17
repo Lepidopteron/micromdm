@@ -28,6 +28,8 @@ Not tested end to end but checked against pdf:
 */
 
 func TestMarshalCommand(t *testing.T) {
+	var deferrals int64 = 3
+	var cadence int
 	var tests = []struct {
 		Command Command
 	}{
@@ -60,6 +62,118 @@ func TestMarshalCommand(t *testing.T) {
 		{
 			Command: Command{
 				RequestType: "DisableRemoteDesktop",
+			},
+		},
+		{
+			Command: Command{
+				RequestType: "SetFirmwarePassword",
+				SetFirmwarePassword: &SetFirmwarePassword{
+					CurrentPassword: "test",
+				},
+			},
+		},
+		{
+			Command: Command{
+				RequestType: "SetFirmwarePassword",
+				SetFirmwarePassword: &SetFirmwarePassword{
+					NewPassword: "test",
+				},
+			},
+		},
+		{
+			Command: Command{
+				RequestType: "SetFirmwarePassword",
+				VerifyFirmwarePassword: &VerifyFirmwarePassword{
+					Password: "test",
+				},
+			},
+		},
+		{
+			Command: Command{
+				RequestType: "SetRecoveryLock",
+				SetRecoveryLock: &SetRecoveryLock{
+					CurrentPassword: "test",
+				},
+			},
+		},
+		{
+			Command: Command{
+				RequestType: "SetRecoveryLock",
+				SetRecoveryLock: &SetRecoveryLock{
+					NewPassword: "test",
+				},
+			},
+		},
+		{
+			Command: Command{
+				RequestType: "SetRecoveryLock",
+				VerifyRecoveryLock: &VerifyRecoveryLock{
+					Password: "test",
+				},
+			},
+		},
+		{
+			Command: Command{
+				RequestType: "ScheduleOSUpdate",
+				ScheduleOSUpdate: &ScheduleOSUpdate{
+					Updates: []OSUpdate{
+						{
+							ProductKey:       "io.micromdm.micromdm",
+							InstallAction:    "InstallLater",
+							MaxUserDeferrals: &deferrals,
+							ProductVersion:   "1.0.0",
+							Priority:         "Low",
+						},
+					},
+				},
+			},
+		},
+		{
+			Command: Command{
+				RequestType: "RotateFileVaultKey",
+				RotateFileVaultKey: &RotateFileVaultKey{
+					KeyType: "personal",
+					FileVaultUnlock: FileVaultUnlock{
+						Password: "password",
+					},
+				},
+			},
+		},
+		{
+			Command: Command{
+				RequestType: "RefreshCellularPlans",
+				RefreshCellularPlans: &RefreshCellularPlans{
+					EsimServerUrl: "example.server.com",
+				},
+			},
+		},
+		{
+			Command: Command{
+				RequestType: "LOMDeviceRequest",
+				LOMDeviceRequest: &LOMDeviceRequest{
+					RequestList: []LOMDeviceRequestCommand{
+						{
+							DeviceDNSName:      "dns.name",
+							DeviceRequestType:  "request.type",
+							DeviceRequestUUID:  "uuid",
+							LOMProtocolVersion: 1356382,
+							PrimaryIPv6AddressList: []string{
+								"2fb2:244a:d925:ddf6:8a28:1a52:b0e2:ea62",
+							},
+							SecondaryIPv6AddressList: []string{
+								"2fb2:244a:d925:ddf6:8a28:1a52:b0e2:ea63",
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			Command: Command{
+				RequestType: "Settings",
+				Settings: &Settings{
+					Settings: []Setting{{Item: "SoftwareUpdateSettings", RecommendationCadence: &cadence}},
+				},
 			},
 		},
 	}
@@ -106,6 +220,49 @@ func TestUnmarshalCommandPayload(t *testing.T) {
 			data := mustLoadFile(t, filename)
 			var payload CommandPayload
 			testCommandUnmarshal(t, tt.RequestType, plist.Unmarshal, data, &payload)
+		})
+	}
+}
+func TestNewCommandPayload(t *testing.T) {
+	// Unit test cases for request params
+	var tests = []struct {
+		name    string
+		request CommandRequest
+		testFn  func(t *testing.T, payload *CommandPayload)
+	}{
+		{
+			name:    "Uses UUID passed to CommandRequest",
+			request: CommandRequest{CommandUUID: "this-uuid-should-be-used"},
+			testFn: func(t *testing.T, payload *CommandPayload) {
+				if payload.CommandUUID != "this-uuid-should-be-used" {
+					t.Error("CommandUUID is not set to CommandRequest.CommandUUID")
+				}
+			},
+		},
+		{
+			name:    "Defaults to generated UUID if CommandUUID is an empty string",
+			request: CommandRequest{CommandUUID: ""},
+			testFn: func(t *testing.T, payload *CommandPayload) {
+				if payload.CommandUUID == "" {
+					t.Error("CommandUUID should be a generated UUID")
+				}
+			},
+		},
+		{
+			name:    "Defaults to generated UUID if CommandUUID is all whitespace",
+			request: CommandRequest{CommandUUID: " "},
+			testFn: func(t *testing.T, payload *CommandPayload) {
+				if payload.CommandUUID == " " {
+					t.Error("CommandUUID should be a generated UUID")
+				}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var payload, _ = NewCommandPayload(&tt.request)
+			tt.testFn(t, payload)
 		})
 	}
 }
@@ -215,6 +372,227 @@ func TestEndToEnd(t *testing.T) {
 					[]byte(`display-image`),
 					[]byte(`Test Title`),
 					[]byte(`Test Subtitle`),
+				}
+				for _, b := range needToSee {
+					if !bytes.Contains(parts.plistData, b) {
+						t.Error(fmt.Sprintf("marshaled plist does not contain required bytes: '%s'", string(b)))
+					}
+				}
+			},
+		},
+
+		{
+			name: "ScheduleOSUpdate",
+			requestBytes: []byte(
+				`{"request_type":"ScheduleOSUpdate","updates":[{"product_key":"io.micromdm.micromdm","install_action":"InstallLater","max_user_deferrals":3,"product_version":"1.0.0","priority":"Low"}]}`,
+			),
+			testFn: func(t *testing.T, parts endToEndParts) {
+				needToSee := [][]byte{
+					[]byte(`Updates`),
+					[]byte(`ProductKey`),
+					[]byte(`io.micromdm.micromdm`),
+					[]byte(`InstallAction`),
+					[]byte(`InstallLater`),
+					[]byte(`MaxUserDeferrals`),
+					[]byte(`3`),
+					[]byte(`ProductVersion`),
+					[]byte(`1.0.0`),
+					[]byte(`Priority`),
+					[]byte(`Low`),
+				}
+				for _, b := range needToSee {
+					if !bytes.Contains(parts.plistData, b) {
+						t.Error(fmt.Sprintf("marshaled plist does not contain required bytes: '%s'", string(b)))
+					}
+				}
+			},
+		},
+
+		{
+			name: "SetFirmwarePassword_NoNewPassword",
+			requestBytes: []byte(
+				`{"request_type":"SetFirmwarePassword","current_password":"test"}`,
+			),
+			testFn: func(t *testing.T, parts endToEndParts) {
+				needToSee := [][]byte{
+					[]byte(`CurrentPassword`),
+					[]byte(`test`),
+					[]byte(`NewPassword`),
+				}
+				for _, b := range needToSee {
+					if !bytes.Contains(parts.plistData, b) {
+						t.Error(fmt.Sprintf("marshaled plist does not contain required bytes: '%s'", string(b)))
+					}
+				}
+			},
+		},
+		{
+			name: "SetFirmwarePassword_NewPassword",
+			requestBytes: []byte(
+				`{"request_type":"SetFirmwarePassword","new_password":"test"}`,
+			),
+			testFn: func(t *testing.T, parts endToEndParts) {
+				needToSee := [][]byte{
+					[]byte(`NewPassword`),
+					[]byte(`test`),
+				}
+				for _, b := range needToSee {
+					if !bytes.Contains(parts.plistData, b) {
+						t.Error(fmt.Sprintf("marshaled plist does not contain required bytes: '%s'", string(b)))
+					}
+				}
+			},
+		},
+
+		{
+			name: "VerifyFirmwarePassword",
+			requestBytes: []byte(
+				`{"request_type":"VerifyFirmwarePassword","password":"test"}`,
+			),
+			testFn: func(t *testing.T, parts endToEndParts) {
+				needToSee := [][]byte{
+					[]byte(`Password`),
+					[]byte(`test`),
+				}
+				for _, b := range needToSee {
+					if !bytes.Contains(parts.plistData, b) {
+						t.Error(fmt.Sprintf("marshaled plist does not contain required bytes: '%s'", string(b)))
+					}
+				}
+			},
+		},
+
+		{
+			name: "Set Command UUID",
+			requestBytes: []byte(
+				`{"request_type":"VerifyFirmwarePassword","password":"test","command_uuid":"this-uuid-should-be-used"}`,
+			),
+			testFn: func(t *testing.T, parts endToEndParts) {
+				if parts.payload.CommandUUID != "this-uuid-should-be-used" {
+					t.Error("CommandUUID should be set to request payload's command_uuid")
+				}
+			},
+		},
+		{
+			name: "SetRecoveryLock_NoNewPassword",
+			requestBytes: []byte(
+				`{"request_type":"SetRecoveryLock","current_password":"test"}`,
+			),
+			testFn: func(t *testing.T, parts endToEndParts) {
+				needToSee := [][]byte{
+					[]byte(`CurrentPassword`),
+					[]byte(`test`),
+					[]byte(`NewPassword`),
+				}
+				for _, b := range needToSee {
+					if !bytes.Contains(parts.plistData, b) {
+						t.Error(fmt.Sprintf("marshaled plist does not contain required bytes: '%s'", string(b)))
+					}
+				}
+			},
+		},
+		{
+			name: "SetRecoveryLock_NewPassword",
+			requestBytes: []byte(
+				`{"request_type":"SetRecoveryLock","new_password":"test"}`,
+			),
+			testFn: func(t *testing.T, parts endToEndParts) {
+				needToSee := [][]byte{
+					[]byte(`NewPassword`),
+					[]byte(`test`),
+				}
+				for _, b := range needToSee {
+					if !bytes.Contains(parts.plistData, b) {
+						t.Error(fmt.Sprintf("marshaled plist does not contain required bytes: '%s'", string(b)))
+					}
+				}
+			},
+		},
+
+		{
+			name: "VerifyRecoveryLock",
+			requestBytes: []byte(
+				`{"request_type":"VerifyRecoveryLock","password":"test"}`,
+			),
+			testFn: func(t *testing.T, parts endToEndParts) {
+				needToSee := [][]byte{
+					[]byte(`Password`),
+					[]byte(`test`),
+				}
+				for _, b := range needToSee {
+					if !bytes.Contains(parts.plistData, b) {
+						t.Error(fmt.Sprintf("marshaled plist does not contain required bytes: '%s'", string(b)))
+					}
+				}
+			},
+		},
+
+		{
+			name: "Set Command UUID",
+			requestBytes: []byte(
+				`{"request_type":"VerifyRecoveryLock","password":"test","command_uuid":"this-uuid-should-be-used"}`,
+			),
+			testFn: func(t *testing.T, parts endToEndParts) {
+				if parts.payload.CommandUUID != "this-uuid-should-be-used" {
+					t.Error("CommandUUID should be set to request payload's command_uuid")
+				}
+			},
+		},
+		{
+			name: "RefreshCellularPlans",
+			requestBytes: []byte(
+				`{"request_type":"RefreshCellularPlans","esim_server_url":"example.server.com"}`,
+			),
+			testFn: func(t *testing.T, parts endToEndParts) {
+				needToSee := [][]byte{
+					[]byte(`eSIMServerURL`),
+					[]byte(`example.server.com`),
+				}
+				for _, b := range needToSee {
+					if !bytes.Contains(parts.plistData, b) {
+						t.Error(fmt.Sprintf("marshaled plist does not contain required bytes: '%s'", string(b)))
+					}
+				}
+			},
+		},
+		{
+			name: "LOMDeviceRequest",
+			requestBytes: []byte(
+				`{"udid":"controllerUid","request_type":"LOMDeviceRequest","request_list":[{"device_dns_name":"deviceDnsName","device_request_type":"Reset","device_request_uuid":"B97F3491-E5E9-40D4-B163-36C41648CB46","lom_protocol_version":254,"primary_ip_v6_address_list":["primaryIpV6"],"secondary_ip_v6_address_list":["secondaryIpV6"]}]}`,
+			),
+			testFn: func(t *testing.T, parts endToEndParts) {
+				needToSee := [][]byte{
+					[]byte(`LOMDeviceRequest`),
+					[]byte(`deviceDnsName`),
+					[]byte(`Reset`),
+					[]byte(`B97F3491-E5E9-40D4-B163-36C41648CB46`),
+					[]byte(`254`),
+					[]byte(`primaryIpV6`),
+					[]byte(`secondaryIpV6`),
+				}
+
+				for _, b := range needToSee {
+					if !bytes.Contains(parts.plistData, b) {
+						t.Error(fmt.Sprintf("marshaled plist does not contain required bytes: '%s'", string(b)))
+					}
+				}
+
+				if parts.req.UDID != "controllerUid" {
+					t.Error("UDID should be set to request udid")
+				}
+			},
+		},
+		{
+			name: "SoftwareUpdateSettings",
+			requestBytes: []byte(
+				`{"request_type":"Settings","settings":[{"item":"SoftwareUpdateSettings","recommendation_cadence":0}]}`,
+			),
+			testFn: func(t *testing.T, parts endToEndParts) {
+				needToSee := [][]byte{
+					[]byte(`Settings`),
+					[]byte(`SoftwareUpdateSettings`),
+					[]byte(`RecommendationCadence`),
+					[]byte(`0`),
 				}
 				for _, b := range needToSee {
 					if !bytes.Contains(parts.plistData, b) {

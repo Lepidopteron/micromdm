@@ -12,6 +12,7 @@ func (c *Command) MarshalJSON() ([]byte, error) {
 		"CertificateList",
 		"SecurityInfo",
 		"RestartDevice",
+		"LOMSetupRequest",
 		"ShutDownDevice",
 		"StopMirroring",
 		"ClearRestrictionsPassword",
@@ -250,6 +251,15 @@ func (c *Command) MarshalJSON() ([]byte, error) {
 			RemoveMedia: c.RemoveMedia,
 		}
 		return json.Marshal(&x)
+	case "LOMDeviceRequest":
+		var x = struct {
+			RequestType string `json:"request_type"`
+			*LOMDeviceRequest
+		}{
+			RequestType:      c.RequestType,
+			LOMDeviceRequest: c.LOMDeviceRequest,
+		}
+		return json.Marshal(&x)
 	case "Settings":
 		var x = struct {
 			RequestType string `json:"request_type"`
@@ -304,6 +314,24 @@ func (c *Command) MarshalJSON() ([]byte, error) {
 			VerifyFirmwarePassword: c.VerifyFirmwarePassword,
 		}
 		return json.Marshal(&x)
+	case "SetRecoveryLock":
+		var x = struct {
+			RequestType string `json:"request_type"`
+			*SetRecoveryLock
+		}{
+			RequestType:     c.RequestType,
+			SetRecoveryLock: c.SetRecoveryLock,
+		}
+		return json.Marshal(&x)
+	case "VerifyRecoveryLock":
+		var x = struct {
+			RequestType string `json:"request_type"`
+			*VerifyRecoveryLock
+		}{
+			RequestType:        c.RequestType,
+			VerifyRecoveryLock: c.VerifyRecoveryLock,
+		}
+		return json.Marshal(&x)
 	case "SetAutoAdminPassword":
 		var x = struct {
 			RequestType string `json:"request_type"`
@@ -349,13 +377,13 @@ func (c *Command) MarshalJSON() ([]byte, error) {
 			RotateFileVaultKey: c.RotateFileVaultKey,
 		}
 		return json.Marshal(&x)
-	case "SetBootstrapToken":
+	case "RefreshCellularPlans":
 		var x = struct {
 			RequestType string `json:"request_type"`
-			*SetBootstrapToken
+			*RefreshCellularPlans
 		}{
-			RequestType:       c.RequestType,
-			SetBootstrapToken: c.SetBootstrapToken,
+			RequestType:          c.RequestType,
+			RefreshCellularPlans: c.RefreshCellularPlans,
 		}
 		return json.Marshal(&x)
 	default:

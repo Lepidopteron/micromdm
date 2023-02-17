@@ -21,6 +21,7 @@ func (c *Command) UnmarshalPlist(unmarshal func(i interface{}) error) error {
 		"CertificateList",
 		"SecurityInfo",
 		"RestartDevice",
+		"LOMSetupRequest",
 		"ShutDownDevice",
 		"StopMirroring",
 		"ClearRestrictionsPassword",
@@ -206,6 +207,13 @@ func (c *Command) UnmarshalPlist(unmarshal func(i interface{}) error) error {
 		}
 		c.RemoveMedia = &payload
 		return nil
+	case "LOMDeviceRequest":
+		var payload LOMDeviceRequest
+		if err := unmarshal(&payload); err != nil {
+			return errors.Wrapf(err, "mdm: unmarshal %s command plist", requestType.RequestType)
+		}
+		c.LOMDeviceRequest = &payload
+		return nil
 	case "Settings":
 		var payload Settings
 		if err := unmarshal(&payload); err != nil {
@@ -248,6 +256,20 @@ func (c *Command) UnmarshalPlist(unmarshal func(i interface{}) error) error {
 		}
 		c.VerifyFirmwarePassword = &payload
 		return nil
+	case "SetRecoveryLock":
+		var payload SetRecoveryLock
+		if err := unmarshal(&payload); err != nil {
+			return errors.Wrapf(err, "mdm: unmarshal %s command plist", requestType.RequestType)
+		}
+		c.SetRecoveryLock = &payload
+		return nil
+	case "VerifyRecoveryLock":
+		var payload VerifyRecoveryLock
+		if err := unmarshal(&payload); err != nil {
+			return errors.Wrapf(err, "mdm: unmarshal %s command plist", requestType.RequestType)
+		}
+		c.VerifyRecoveryLock = &payload
+		return nil
 	case "SetAutoAdminPassword":
 		var payload SetAutoAdminPassword
 		if err := unmarshal(&payload); err != nil {
@@ -283,12 +305,12 @@ func (c *Command) UnmarshalPlist(unmarshal func(i interface{}) error) error {
 		}
 		c.RotateFileVaultKey = &payload
 		return nil
-	case "SetBootstrapToken":
-		var payload SetBootstrapToken
+	case "RefreshCellularPlans":
+		var payload RefreshCellularPlans
 		if err := unmarshal(&payload); err != nil {
 			return errors.Wrapf(err, "mdm: unmarshal %s command plist", requestType.RequestType)
 		}
-		c.SetBootstrapToken = &payload
+		c.RefreshCellularPlans = &payload
 		return nil
 	default:
 		return fmt.Errorf("mdm: unknown RequestType: %s", requestType.RequestType)

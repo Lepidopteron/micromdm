@@ -15,16 +15,16 @@ import (
 	"math/big"
 	"time"
 
-	"github.com/pkg/errors"
 	"context"
+	"github.com/pkg/errors"
 
-	"strings"
 	"database/sql"
+	"strings"
 
 	//"fmt"
 
-	"github.com/jmoiron/sqlx"
 	_ "github.com/go-sql-driver/mysql"
+	"github.com/jmoiron/sqlx"
 	"github.com/micromdm/micromdm/platform/config"
 	sq "gopkg.in/Masterminds/squirrel.v1"
 )
@@ -35,37 +35,36 @@ type Depot struct {
 }
 
 type SCEPCertificate struct {
-	SCEPID int `db:"scep_id"`
+	SCEPID   int    `db:"scep_id"`
 	CertName string `db:"cert_name"`
 	SCEPCert []byte `db:"scep_cert"`
 }
 
 func NewDB(db *sqlx.DB) (*Depot, error) {
 	// Required for TIMESTAMP DEFAULT 0
-	_,err := db.Exec(`SET sql_mode = '';`)
+	_, err := db.Exec(`SET sql_mode = '';`)
 
-	_,err = db.Exec(`CREATE TABLE IF NOT EXISTS server_config (
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS server_config (
 			config_id INT PRIMARY KEY,
 		    push_certificate BLOB DEFAULT NULL,
 		    private_key BLOB DEFAULT NULL
 		);`)
 	if err != nil {
-	   return nil, errors.Wrap(err, "creating server_config sql table failed")
+		return nil, errors.Wrap(err, "creating server_config sql table failed")
 	}
 
-	_,err = db.Exec(`CREATE TABLE IF NOT EXISTS scep_certificates (
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS scep_certificates (
 			scep_id INT(11) UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
 			cert_name TEXT NULL,
 			scep_cert BLOB DEFAULT NULL
 		) AUTO_INCREMENT=2;`)
 	if err != nil {
-	   return nil, errors.Wrap(err, "creating scep_certificates sql table failed")
+		return nil, errors.Wrap(err, "creating scep_certificates sql table failed")
 	}
 
 	store := &Depot{db: db}
 	return store, err
 }
-
 
 func (d *Depot) CA(pass []byte) ([]*x509.Certificate, *rsa.PrivateKey, error) {
 	ctx := context.Background()
@@ -138,9 +137,9 @@ type AutoIncrement struct {
 
 func (d *Depot) Serial() (*big.Int, error) {
 	// Refresh current auto increment value
-	_,err := d.db.Exec(`ANALYZE TABLE scep_certificates;`)
+	_, err := d.db.Exec(`ANALYZE TABLE scep_certificates;`)
 	if err != nil {
-	   return nil, errors.Wrap(err, "unable to set stats expiration of information_schema to fetch latest auto increment")
+		return nil, errors.Wrap(err, "unable to set stats expiration of information_schema to fetch latest auto increment")
 	}
 
 	query, args, err := sq.StatementBuilder.
@@ -150,9 +149,8 @@ func (d *Depot) Serial() (*big.Int, error) {
 		Where("TABLE_NAME = 'scep_certificates'").
 		ToSql()
 
-
 	if err != nil {
-	   return nil, errors.Wrap(err, "retrieving serial count from scep_certificates sql table failed")
+		return nil, errors.Wrap(err, "retrieving serial count from scep_certificates sql table failed")
 	}
 	var auto_increment AutoIncrement
 	ctx := context.Background()
@@ -170,7 +168,7 @@ func (d *Depot) HasCN(cn string, allowTime int, cert *x509.Certificate, revokeOl
 		return false, errors.New("nil certificate provided")
 	}
 
-	scep_certs, err := d.listCertificates(context.Background(),cert.Subject.CommonName)
+	scep_certs, err := d.listCertificates(context.Background(), cert.Subject.CommonName)
 	if err != nil {
 		return false, err
 	}
@@ -294,7 +292,7 @@ func (d *Depot) CreateOrLoadCA(key *rsa.PrivateKey, years int, org, country stri
 	certBytes = config.PrivateKey
 
 	if cert == nil {
-		cert, err = generateAndStoreCA(ctx,d,key,years,org,country)
+		cert, err = generateAndStoreCA(ctx, d, key, years, org, country)
 	} else {
 		cert, err = x509.ParseCertificate(certBytes)
 	}
@@ -329,7 +327,7 @@ func generateAndStoreCA(ctx context.Context, d *Depot, key *rsa.PrivateKey, year
 		ExtKeyUsage:        nil,
 		UnknownExtKeyUsage: nil,
 
-		BasicConstraintsValid: true,
+		BasicConstraintsValid:       true,
 		IsCA:                        true,
 		MaxPathLen:                  0,
 		SubjectKeyId:                subjectKeyID,
@@ -342,7 +340,6 @@ func generateAndStoreCA(ctx context.Context, d *Depot, key *rsa.PrivateKey, year
 	if err != nil {
 		return nil, err
 	}
-
 
 	updateQuery, args_update, err := sq.StatementBuilder.
 		PlaceholderFormat(sq.Question).

@@ -3,8 +3,8 @@ package remove
 import (
 	"context"
 
-	"github.com/gogo/protobuf/proto"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/micromdm/micromdm/mdm"
 	"github.com/micromdm/micromdm/platform/remove/internal/removeproto"
@@ -58,7 +58,7 @@ func (mw removeMiddleware) Acknowledge(ctx context.Context, req mdm.AcknowledgeE
 	return mw.next.Acknowledge(ctx, req)
 }
 
-func (mw removeMiddleware) Checkin(ctx context.Context, req mdm.CheckinEvent) error {
+func (mw removeMiddleware) Checkin(ctx context.Context, req mdm.CheckinEvent) ([]byte, error) {
 	return mw.next.Checkin(ctx, req)
 }
 

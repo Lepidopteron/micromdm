@@ -14,18 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/boltdb/bolt"
-	"github.com/go-kit/kit/auth/basic"
-	"github.com/go-kit/kit/log"
-	httptransport "github.com/go-kit/kit/transport/http"
-	"github.com/groob/finalizer/logutil"
-	"github.com/micromdm/go4/env"
-	"github.com/micromdm/go4/httputil"
-	"github.com/micromdm/go4/version"
-	scep "github.com/micromdm/scep/server"
-	"github.com/pkg/errors"
-	"golang.org/x/crypto/acme/autocert"
-
 	"github.com/micromdm/micromdm/mdm"
 	"github.com/micromdm/micromdm/mdm/enroll"
 	httputil2 "github.com/micromdm/micromdm/pkg/httputil"
@@ -39,7 +27,6 @@ import (
 	"github.com/micromdm/micromdm/platform/config"
 	depapi "github.com/micromdm/micromdm/platform/dep"
 	"github.com/micromdm/micromdm/platform/dep/sync"
-
 	"github.com/micromdm/micromdm/platform/device"
 	devicebuiltin "github.com/micromdm/micromdm/platform/device/builtin"
 	devicemysql "github.com/micromdm/micromdm/platform/device/mysql"
@@ -50,6 +37,19 @@ import (
 	"github.com/micromdm/micromdm/platform/user"
 	userbuiltin "github.com/micromdm/micromdm/platform/user/builtin"
 	"github.com/micromdm/micromdm/server"
+
+	"github.com/boltdb/bolt"
+	"github.com/go-kit/kit/auth/basic"
+	"github.com/go-kit/kit/log"
+	httptransport "github.com/go-kit/kit/transport/http"
+	"github.com/gorilla/handlers"
+	"github.com/groob/finalizer/logutil"
+	"github.com/micromdm/go4/env"
+	"github.com/micromdm/go4/httputil"
+	"github.com/micromdm/go4/version"
+	scep "github.com/micromdm/scep/v2/server"
+	"github.com/pkg/errors"
+	"golang.org/x/crypto/acme/autocert"
 )
 
 const homePage = `<!doctype html>
@@ -58,15 +58,46 @@ const homePage = `<!doctype html>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<title>MicroMDM</title>
-	<style>
-		body {
-			font-family: -apple-system, BlinkMacSystemFont, sans-serif;
-		}
-	</style>
-</head>
+  <style>
+@font-face {
+  font-family: system;
+  font-weight: 900;
+  src: local(".SFNSText-Heavy"), local(".HelveticaNeueDeskInterface-Heavy"), local(".LucidaGrandeUI"), local("Ubuntu Heavy"), local("Segoe UI Heavy"), local("Roboto-Heavy"), local("DroidSans"), local("Tahoma");
+}
+
+/* Global */
+body {
+  position: relative;
+  font-family: "system", "Helvetica Neue", "Helvetica", "Arial", sans-serif;
+  margin: 0;
+  text-align: center;
+  font-size: 35px;
+}
+
+.enrollment {
+  background: #4a9dff;
+  color: #fff;
+  padding: 15px;
+  border-radius: 3px;
+  font-size: 30px;
+  text-decoration: none;
+}
+  </style>
+ </head>
 <body>
-	<h3>Welcome to MicroMDM!</h3>
-	<p><a href="mdm/enroll">Enroll a device</a></p>
+
+<h1>MicroMDM</h1>
+<svg xmlns="http://www.w3.org/2000/svg" width="204" height="192" viewBox="0 0 51 48" focusable="false" aria-hidden="true">
+  <g fill="none" fill-rule="evenodd">
+      <path fill="#366BE0" d="M34 38L0 20 34 0z"/>
+      <path fill="#4A9DFF" d="M17 10l34 18-34 20z"/>
+      <path fill="#80CFFF" d="M17 29L0 39l17 9zM51 28L34 38l17 9z"/>
+  </g>
+</svg>
+
+
+<p><a class=enrollment href="mdm/enroll">Enroll a device</a></p>
+
 </body>
 </html>
 `
@@ -74,33 +105,38 @@ const homePage = `<!doctype html>
 func serve(args []string) error {
 	flagset := flag.NewFlagSet("serve", flag.ExitOnError)
 	var (
-		flConfigPath         = flagset.String("config-path", env.String("MICROMDM_CONFIG_PATH", "/var/db/micromdm"), "Path to configuration directory")
-		flServerURL          = flagset.String("server-url", env.String("MICROMDM_SERVER_URL", ""), "Public HTTPS url of your server")
-		flAPIKey             = flagset.String("api-key", env.String("MICROMDM_API_KEY", ""), "API Token for mdmctl command")
-		flTLS                = flagset.Bool("tls", env.Bool("MICROMDM_TLS", true), "Use https")
-		flTLSCert            = flagset.String("tls-cert", env.String("MICROMDM_TLS_CERT", ""), "Path to TLS certificate")
-		flTLSKey             = flagset.String("tls-key", env.String("MICROMDM_TLS_KEY", ""), "Path to TLS private key")
-		flHTTPAddr           = flagset.String("http-addr", env.String("MICROMDM_HTTP_ADDR", ":https"), "http(s) listen address of mdm server. defaults to :8080 if tls is false")
-		flHTTPDebug          = flagset.Bool("http-debug", env.Bool("MICROMDM_HTTP_DEBUG", false), "Enable debug for http(dumps full request)")
-		flRepoPath           = flagset.String("filerepo", env.String("MICROMDM_FILE_REPO", ""), "Path to http file repo")
-		flDepSim             = flagset.String("depsim", env.String("MICROMDM_DEPSIM_URL", ""), "Use depsim URL")
-		flExamples           = flagset.Bool("examples", false, "Prints some example usage")
-		flCommandWebhookURL  = flagset.String("command-webhook-url", env.String("MICROMDM_WEBHOOK_URL", ""), "URL to send command responses")
+		flConfigPath             = flagset.String("config-path", env.String("MICROMDM_CONFIG_PATH", "/var/db/micromdm"), "Path to configuration directory")
+		flServerURL              = flagset.String("server-url", env.String("MICROMDM_SERVER_URL", ""), "Public HTTPS url of your server")
+		flAPIKey                 = flagset.String("api-key", env.String("MICROMDM_API_KEY", ""), "API Token for mdmctl command")
+		flTLS                    = flagset.Bool("tls", env.Bool("MICROMDM_TLS", true), "Use https")
+		flTLSCert                = flagset.String("tls-cert", env.String("MICROMDM_TLS_CERT", ""), "Path to TLS certificate")
+		flTLSKey                 = flagset.String("tls-key", env.String("MICROMDM_TLS_KEY", ""), "Path to TLS private key")
+		flHTTPAddr               = flagset.String("http-addr", env.String("MICROMDM_HTTP_ADDR", ":https"), "http(s) listen address of mdm server. defaults to :8080 if tls is false")
+		flHTTPDebug              = flagset.Bool("http-debug", env.Bool("MICROMDM_HTTP_DEBUG", false), "Enable debug for http(dumps full request)")
+		flHTTPProxyHeaders       = flagset.Bool("http-proxy-headers", env.Bool("MICROMDM_HTTP_PROXY_HEADERS", false), "Enable parsing of proxy headers for use behind a reverse proxy")
+		flRepoPath               = flagset.String("filerepo", env.String("MICROMDM_FILE_REPO", ""), "Path to http file repo")
+		flDepSim                 = flagset.String("depsim", env.String("MICROMDM_DEPSIM_URL", ""), "Use depsim URL")
+		flExamples               = flagset.Bool("examples", false, "Prints some example usage")
+		flCommandWebhookURL      = flagset.String("command-webhook-url", env.String("MICROMDM_WEBHOOK_URL", ""), "URL to send command responses")
 		flCommandWebhookAuthUser = flagset.String("command-webhook-auth-user", env.String("MICROMDM_WEBHOOK_AUTH_USERNAME", ""), "Basic auth user for webhook to send command responses.")
 		flCommandWebhookAuthPass = flagset.String("command-webhook-auth-pass", env.String("MICROMDM_WEBHOOK_AUTH_PASSWORD", ""), "Basic auth password for webhook to send command responses.")
-		flHomePage           = flagset.Bool("homepage", env.Bool("MICROMDM_HTTP_HOMEPAGE", true), "Hosts a simple built-in webpage at the / address")
-		flSCEPClientValidity = flagset.Int("scep-client-validity", env.Int("MICROMDM_SCEP_CLIENT_VALIDITY", 365), "Sets the scep certificate validity in days")
-		flNoCmdHistory       = flagset.Bool("no-command-history", env.Bool("MICROMDM_NO_COMMAND_HISTORY", false), "disables saving of command history")
-		flUseDynChallenge    = flagset.Bool("use-dynamic-challenge", env.Bool("MICROMDM_USE_DYNAMIC_CHALLENGE", false), "require dynamic SCEP challenges")
-		flGenDynChalEnroll   = flagset.Bool("gen-dynamic-challenge", env.Bool("MICROMDM_GEN_DYNAMIC_CHALLENGE", false), "generate dynamic SCEP challenges in enrollment profile (built-in only)")
-		flPrintArgs          = flagset.Bool("print-flags", false, "Print all flags and their values")
+		flHomePage               = flagset.Bool("homepage", env.Bool("MICROMDM_HTTP_HOMEPAGE", true), "Hosts a simple built-in webpage at the / address")
+		flSCEPClientValidity     = flagset.Int("scep-client-validity", env.Int("MICROMDM_SCEP_CLIENT_VALIDITY", 365), "Sets the scep certificate validity in days")
+		flNoCmdHistory           = flagset.Bool("no-command-history", env.Bool("MICROMDM_NO_COMMAND_HISTORY", false), "disables saving of command history")
+		flUseDynChallenge        = flagset.Bool("use-dynamic-challenge", env.Bool("MICROMDM_USE_DYNAMIC_CHALLENGE", false), "require dynamic SCEP challenges")
+		flGenDynChalEnroll       = flagset.Bool("gen-dynamic-challenge", env.Bool("MICROMDM_GEN_DYNAMIC_CHALLENGE", false), "generate dynamic SCEP challenges in enrollment profile (built-in only)")
+		flValidateSCEPIssuer     = flagset.Bool("validate-scep-issuer", env.Bool("MICROMDM_VALIDATE_SCEP_ISSUER", false), "validate only the issuer of the SCEP certificate rather than the whole certificate")
+		flUDIDCertAuthWarnOnly   = flagset.Bool("udid-cert-auth-warn-only", env.Bool("MICROMDM_UDID_CERT_AUTH_WARN_ONLY", false), "warn only for udid cert mismatches")
+		flValidateSCEPExpiration = flagset.Bool("validate-scep-expiration", env.Bool("MICROMDM_VALIDATE_SCEP_EXPIRATION", false), "validate that the SCEP certificate is still valid")
+		flPrintArgs              = flagset.Bool("print-flags", false, "Print all flags and their values")
+		flQueue                  = flagset.String("queue", env.String("MICROMDM_QUEUE", "builtin"), "command queue type")
 
-		flRdbms			 	= flagset.String("rdbms", env.String("MICROMDM_RDBMS", "boltdb"), "Select RDBMS ['boltdb', 'mysql', 'postgres']")
-		flRdbmsUsername 	= flagset.String("rdbms-username", env.String("MICROMDM_RDBMS_USERNAME", ""), "Username to login to Rdbms")
-		flRdbmsPassword 	= flagset.String("rdbms-password", env.String("MICROMDM_RDBMS_PASSWORD", ""), "Password to login to Rdbms")
-		flRdbmsDatabase 	= flagset.String("rdbms-database", env.String("MICROMDM_RDBMS_DATABASE", ""), "Name of the Rdbms Database")
-		flRdbmsHost 		= flagset.String("rdbms-host", env.String("MICROMDM_RDBMS_HOST", ""), "IP or URL to the Rdbms Host")
-		flRdbmsPort 		= flagset.String("rdbms-port", env.String("MICROMDM_RDBMS_PORT", ""), "Port to use for Rdbms connection")
+		flRdbms         = flagset.String("rdbms", env.String("MICROMDM_RDBMS", "boltdb"), "Select RDBMS ['boltdb', 'mysql', 'postgres']")
+		flRdbmsUsername = flagset.String("rdbms-username", env.String("MICROMDM_RDBMS_USERNAME", ""), "Username to login to Rdbms")
+		flRdbmsPassword = flagset.String("rdbms-password", env.String("MICROMDM_RDBMS_PASSWORD", ""), "Password to login to Rdbms")
+		flRdbmsDatabase = flagset.String("rdbms-database", env.String("MICROMDM_RDBMS_DATABASE", ""), "Name of the Rdbms Database")
+		flRdbmsHost     = flagset.String("rdbms-host", env.String("MICROMDM_RDBMS_HOST", ""), "IP or URL to the Rdbms Host")
+		flRdbmsPort     = flagset.String("rdbms-port", env.String("MICROMDM_RDBMS_PORT", ""), "Port to use for Rdbms connection")
 	)
 	flagset.Usage = usageFor(flagset, "micromdm serve [flags]")
 	if err := flagset.Parse(args); err != nil {
@@ -136,28 +172,42 @@ func serve(args []string) error {
 	if err := os.MkdirAll(*flConfigPath, 0755); err != nil {
 		return errors.Wrapf(err, "creating config directory %s", *flConfigPath)
 	}
+
+	// flRdbms replaces flQueue --> If flQueue is set, set flRdbms accordingly
+	if flRdbms == nil {
+		flRdbms = flQueue
+		// default for flQueue is 'builtin', if so, set flRdbms to its default 'boltdb'
+		if *flQueue == "builtin" {
+			*flRdbms = "boltdb"
+		}
+	}
+
 	sm := &server.Server{
-		ConfigPath:          *flConfigPath,
-		ServerPublicURL:     strings.TrimRight(*flServerURL, "/"),
-		Depsim:              *flDepSim,
-		TLSCertPath:         *flTLSCert,
-		CommandWebhookURL:   *flCommandWebhookURL,
+		ConfigPath:             *flConfigPath,
+		ServerPublicURL:        strings.TrimRight(*flServerURL, "/"),
+		Depsim:                 *flDepSim,
+		TLSCertPath:            *flTLSCert,
+		CommandWebhookURL:      *flCommandWebhookURL,
 		CommandWebhookAuthUser: *flCommandWebhookAuthUser,
 		CommandWebhookAuthPass: *flCommandWebhookAuthPass,
-		NoCmdHistory:        *flNoCmdHistory,
-		UseDynSCEPChallenge: *flUseDynChallenge,
-		GenDynSCEPChallenge: *flGenDynChalEnroll,
+		NoCmdHistory:           *flNoCmdHistory,
+		UseDynSCEPChallenge:    *flUseDynChallenge,
+		GenDynSCEPChallenge:    *flGenDynChalEnroll,
+		ValidateSCEPIssuer:     *flValidateSCEPIssuer,
+		UDIDCertAuthWarnOnly:   *flUDIDCertAuthWarnOnly,
+		ValidateSCEPExpiration: *flValidateSCEPExpiration,
 
 		WebhooksHTTPClient: &http.Client{Timeout: time.Second * 30},
 
 		SCEPClientValidity: *flSCEPClientValidity,
+		//Queue:              *flQueue,
 
-		Rdbms:		   server.Rdbms(*flRdbms),
+		Rdbms:         server.Rdbms(*flRdbms),
 		RdbmsUsername: *flRdbmsUsername,
 		RdbmsPassword: *flRdbmsPassword,
 		RdbmsDatabase: *flRdbmsDatabase,
-		RdbmsHost:	   *flRdbmsHost,
-		RdbmsPort:	   *flRdbmsPort,
+		RdbmsHost:     *flRdbmsHost,
+		RdbmsPort:     *flRdbmsPort,
 	}
 	if !sm.UseDynSCEPChallenge {
 		// TODO: we have a static SCEP challenge password here to prevent
@@ -216,8 +266,6 @@ func serve(args []string) error {
 		devDB = db
 	}
 
-
-
 	userDB, err := userbuiltin.NewDB(sm.DB)
 	if err != nil {
 		stdlog.Fatal(err)
@@ -243,7 +291,6 @@ func serve(args []string) error {
 	ctx := context.Background()
 	httpLogger := log.With(logger, "transport", "http")
 
-	dc := sm.DEPClient
 	appDB := &appsbuiltin.Repo{Path: *flRepoPath}
 
 	scepEndpoints := scep.MakeServerEndpoints(sm.SCEPService)
@@ -314,6 +361,10 @@ func serve(args []string) error {
 		commandEndpoints := command.MakeServerEndpoints(sm.CommandService, basicAuthEndpointMiddleware)
 		command.RegisterHTTPHandlers(r, commandEndpoints, options...)
 
+		var dc depapi.DEPClient
+		if sm.DEPClient != nil {
+			dc = sm.DEPClient
+		}
 		depsvc := depapi.New(dc, sm.PubClient)
 		depsvc.Run()
 		depEndpoints := depapi.MakeServerEndpoints(depsvc, basicAuthEndpointMiddleware)
@@ -354,6 +405,9 @@ func serve(args []string) error {
 		handler = httputil.HTTPDebugMiddleware(os.Stdout, true, logger.Log)(r)
 	} else {
 		handler = r
+	}
+	if *flHTTPProxyHeaders {
+		handler = handlers.ProxyHeaders(handler)
 	}
 	handler = logutil.NewHTTPLogger(httpLogger).Middleware(handler)
 

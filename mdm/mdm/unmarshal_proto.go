@@ -1,9 +1,10 @@
 package mdm
 
 import (
-	"github.com/gogo/protobuf/proto"
 	"github.com/micromdm/micromdm/mdm/appmanifest"
 	"github.com/micromdm/micromdm/mdm/mdm/internal/mdmproto"
+
+	"google.golang.org/protobuf/proto"
 )
 
 func protoToCommand(pb *mdmproto.Command) *Command {
@@ -16,6 +17,7 @@ func protoToCommand(pb *mdmproto.Command) *Command {
 		"CertificateList",
 		"SecurityInfo",
 		"RestartDevice",
+		"LOMSetupRequest",
 		"ShutDownDevice",
 		"StopMirroring",
 		"ClearRestrictionsPassword",
@@ -268,6 +270,22 @@ func protoToCommand(pb *mdmproto.Command) *Command {
 			MediaType:     pbc.GetMediaType(),
 			PersistentID:  pbc.GetPersistentId(),
 		}
+	case "LOMDeviceRequest":
+		pbc := pb.GetLomDeviceRequestCommand()
+		var requestList []LOMDeviceRequestCommand
+		for _, r := range pbc.GetRequestList() {
+			requestList = append(requestList, LOMDeviceRequestCommand{
+				DeviceDNSName:            r.GetDeviceDNSName(),
+				DeviceRequestType:        r.GetDeviceRequestType(),
+				DeviceRequestUUID:        r.GetDeviceRequestUUID(),
+				LOMProtocolVersion:       int(r.GetLomProtocolVersion()),
+				PrimaryIPv6AddressList:   r.GetPrimaryIPv6AddressList(),
+				SecondaryIPv6AddressList: r.GetSecondaryIPv6AddressList(),
+			})
+		}
+		cmd.LOMDeviceRequest = &LOMDeviceRequest{
+			RequestList: requestList,
+		}
 	case "Settings":
 		pbc := pb.GetSettings()
 		var settings []Setting
@@ -296,18 +314,27 @@ func protoToCommand(pb *mdmproto.Command) *Command {
 	case "SetFirmwarePassword":
 		pbc := pb.GetSetFirmwarePassword()
 		cmd.SetFirmwarePassword = &SetFirmwarePassword{
-			CurrentPassword: pbc.GetCurrentPassword(),
-			NewPassword:     pbc.GetNewPassword(),
-			AllowOroms:      pbc.GetAllowOroms(),
+			CurrentPassword:              pbc.GetCurrentPassword(),
+			NewPassword:                  pbc.GetNewPassword(),
+			AllowOroms:                   pbc.GetAllowOroms(),
+			RequestRequiresNetworkTether: pbc.GetRequestRequiresNetworkTether(),
 		}
-	case "SetBootstrapToken":
-		pbc := pb.GetSetBootstrapToken()
-		cmd.SetBootstrapToken = &SetBootstrapToken{
-			BootstrapToken: pbc.GetBootstrapToken(),
+	case "SetRecoveryLock":
+		pbc := pb.GetSetRecoveryLock()
+		cmd.SetRecoveryLock = &SetRecoveryLock{
+			CurrentPassword:              pbc.GetCurrentPassword(),
+			NewPassword:                  pbc.GetNewPassword(),
+			AllowOroms:                   pbc.GetAllowOroms(),
+			RequestRequiresNetworkTether: pbc.GetRequestRequiresNetworkTether(),
 		}
 	case "VerifyFirmwarePassword":
 		pbc := pb.GetVerifyFirmwarePassword()
 		cmd.VerifyFirmwarePassword = &VerifyFirmwarePassword{
+			Password: pbc.GetPassword(),
+		}
+	case "VerifyRecoveryLock":
+		pbc := pb.GetVerifyRecoveryLock()
+		cmd.VerifyRecoveryLock = &VerifyRecoveryLock{
 			Password: pbc.GetPassword(),
 		}
 	case "SetAutoAdminPassword":
@@ -321,8 +348,11 @@ func protoToCommand(pb *mdmproto.Command) *Command {
 		var updates []OSUpdate
 		for _, up := range pbc.GetUpdates() {
 			updates = append(updates, OSUpdate{
-				ProductKey:    up.GetProductKey(),
-				InstallAction: up.GetInstallAction(),
+				ProductKey:       up.GetProductKey(),
+				InstallAction:    up.GetInstallAction(),
+				MaxUserDeferrals: nilIfZeroInt64(up.GetMaxUserDeferrals()),
+				ProductVersion:   up.GetProductVersion(),
+				Priority:         up.GetPriority(),
 			})
 		}
 		cmd.ScheduleOSUpdate = &ScheduleOSUpdate{
@@ -351,7 +381,11 @@ func protoToCommand(pb *mdmproto.Command) *Command {
 				PrivateKeyExportPassword: fvunlock.GetPrivateKeyExportPassword(),
 			},
 		}
-
+	case "RefreshCellularPlans":
+		pbc := pb.GetRefreshCellularPlans()
+		cmd.RefreshCellularPlans = &RefreshCellularPlans{
+			EsimServerUrl: pbc.GetEsimServerUrl(),
+		}
 	}
 	return &cmd
 }
@@ -392,15 +426,22 @@ func protoToSetting(s *mdmproto.Setting) Setting {
 	case "DeviceName":
 		pbs := s.GetDeviceName()
 		setting.DeviceName = nilIfEmptyString(pbs.GetDeviceName())
+	case "TimeZone":
+		pbs := s.GetTimeZone()
+		setting.TimeZone = nilIfEmptyString(pbs.GetTimeZone())
 	case "HostName":
 		pbs := s.GetHostname()
 		setting.HostName = nilIfEmptyString(pbs.GetHostname())
 	case "MDMOptions":
 		pbs := s.GetMdmOptions()
 		activationLockAllowed := pbs.GetMdmOptions().GetActivationLockAllowedWhileSupervised()
+		bootstrapTokenAllowed := pbs.GetMdmOptions().GetBootstrapTokenAllowed()
+		promptUserToAllowBootstrapToken := pbs.GetMdmOptions().GetPromptUserToAllowBootstrapTokenForAuthentication()
 		setting.MDMOptions = map[string]interface {
 		}{
-			"ActivationLockAllowedWhileSupervised": activationLockAllowed,
+			"ActivationLockAllowedWhileSupervised":             activationLockAllowed,
+			"BootstrapTokenAllowed":                            bootstrapTokenAllowed,
+			"PromptUserToAllowBootstrapTokenForAuthentication": promptUserToAllowBootstrapToken,
 		}
 	case "PasscodeLockGracePeriod":
 		pbs := s.GetPasscodeLockGracePeriod()
@@ -414,6 +455,10 @@ func protoToSetting(s *mdmproto.Setting) Setting {
 	case "AppAnalytics":
 		pbs := s.GetAppAnalytics()
 		setting.Enabled = nilIfFalse(pbs.GetEnabled())
+	case "SoftwareUpdateSettings":
+		pbs := s.GetSoftwareUpdateSettings()
+		cadence := int(pbs.GetRecommendationCadence())
+		setting.RecommendationCadence = &cadence
 	}
 	return setting
 }

@@ -3,7 +3,8 @@ package mdm
 import (
 	"fmt"
 
-	"github.com/gogo/protobuf/proto"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/micromdm/micromdm/mdm/mdm/internal/mdmproto"
 )
 
@@ -30,6 +31,7 @@ func commandToProto(cmd *Command) (*mdmproto.Command, error) {
 		"CertificateList",
 		"SecurityInfo",
 		"RestartDevice",
+		"LOMSetupRequest",
 		"ShutDownDevice",
 		"StopMirroring",
 		"ClearRestrictionsPassword",
@@ -296,6 +298,24 @@ func commandToProto(cmd *Command) (*mdmproto.Command, error) {
 				PersistentId:  cmd.RemoveMedia.PersistentID,
 			},
 		}
+	case "LOMDeviceRequest":
+		var requestList []*mdmproto.LOMDeviceRequestCommand
+		for _, r := range cmd.LOMDeviceRequest.RequestList {
+			requestList = append(requestList, &mdmproto.LOMDeviceRequestCommand{
+				DeviceDNSName:            r.DeviceDNSName,
+				DeviceRequestType:        r.DeviceRequestType,
+				DeviceRequestUUID:        r.DeviceRequestUUID,
+				LomProtocolVersion:       int64(r.LOMProtocolVersion),
+				PrimaryIPv6AddressList:   r.PrimaryIPv6AddressList,
+				SecondaryIPv6AddressList: r.SecondaryIPv6AddressList,
+			})
+		}
+
+		cmdproto.Request = &mdmproto.Command_LomDeviceRequestCommand{
+			LomDeviceRequestCommand: &mdmproto.LOMDeviceRequest{
+				RequestList: requestList,
+			},
+		}
 	case "Settings":
 		var settings []*mdmproto.Setting
 		for _, s := range cmd.Settings.Settings {
@@ -326,21 +346,31 @@ func commandToProto(cmd *Command) (*mdmproto.Command, error) {
 	case "SetFirmwarePassword":
 		cmdproto.Request = &mdmproto.Command_SetFirmwarePassword{
 			SetFirmwarePassword: &mdmproto.SetFirmwarePassword{
-				CurrentPassword: cmd.SetFirmwarePassword.CurrentPassword,
-				NewPassword:     cmd.SetFirmwarePassword.NewPassword,
-				AllowOroms:      cmd.SetFirmwarePassword.AllowOroms,
+				CurrentPassword:              cmd.SetFirmwarePassword.CurrentPassword,
+				NewPassword:                  cmd.SetFirmwarePassword.NewPassword,
+				AllowOroms:                   cmd.SetFirmwarePassword.AllowOroms,
+				RequestRequiresNetworkTether: cmd.SetFirmwarePassword.RequestRequiresNetworkTether,
 			},
 		}
-	case "SetBootstrapToken":
-		cmdproto.Request = &mdmproto.Command_SetBootstrapToken{
-			SetBootstrapToken: &mdmproto.SetBootstrapToken{
-				BootstrapToken: cmd.SetBootstrapToken.BootstrapToken,
+	case "SetRecoveryLock":
+		cmdproto.Request = &mdmproto.Command_SetRecoveryLock{
+			SetRecoveryLock: &mdmproto.SetRecoveryLock{
+				CurrentPassword:              cmd.SetRecoveryLock.CurrentPassword,
+				NewPassword:                  cmd.SetRecoveryLock.NewPassword,
+				AllowOroms:                   cmd.SetRecoveryLock.AllowOroms,
+				RequestRequiresNetworkTether: cmd.SetRecoveryLock.RequestRequiresNetworkTether,
 			},
 		}
 	case "VerifyFirmwarePassword":
 		cmdproto.Request = &mdmproto.Command_VerifyFirmwarePassword{
 			VerifyFirmwarePassword: &mdmproto.VerifyFirmwarePassword{
 				Password: cmd.VerifyFirmwarePassword.Password,
+			},
+		}
+	case "VerifyRecoveryLock":
+		cmdproto.Request = &mdmproto.Command_VerifyRecoveryLock{
+			VerifyRecoveryLock: &mdmproto.VerifyRecoveryLock{
+				Password: cmd.VerifyRecoveryLock.Password,
 			},
 		}
 	case "SetAutoAdminPassword":
@@ -354,8 +384,11 @@ func commandToProto(cmd *Command) (*mdmproto.Command, error) {
 		var updates []*mdmproto.Update
 		for _, u := range cmd.ScheduleOSUpdate.Updates {
 			updates = append(updates, &mdmproto.Update{
-				ProductKey:    u.ProductKey,
-				InstallAction: u.InstallAction,
+				ProductKey:       u.ProductKey,
+				InstallAction:    u.InstallAction,
+				MaxUserDeferrals: zeroInt64IfNil(u.MaxUserDeferrals),
+				ProductVersion:   u.ProductVersion,
+				Priority:         u.Priority,
 			})
 		}
 		cmdproto.Request = &mdmproto.Command_ScheduleOsUpdate{
@@ -387,6 +420,12 @@ func commandToProto(cmd *Command) (*mdmproto.Command, error) {
 					PrivateKeyExport:         fvunlock.PrivateKeyExport,
 					PrivateKeyExportPassword: fvunlock.PrivateKeyExportPassword,
 				},
+			},
+		}
+	case "RefreshCellularPlans":
+		cmdproto.Request = &mdmproto.Command_RefreshCellularPlans{
+			RefreshCellularPlans: &mdmproto.RefreshCellularPlans{
+				EsimServerUrl: cmd.RefreshCellularPlans.EsimServerUrl,
 			},
 		}
 	default:
@@ -437,6 +476,10 @@ func settingToProto(s Setting) *mdmproto.Setting {
 		pbs.DeviceName = &mdmproto.DeviceNameSetting{
 			DeviceName: emptyStringIfNil(s.DeviceName),
 		}
+	case "TimeZone":
+		pbs.TimeZone = &mdmproto.TimeZoneSetting{
+			TimeZone: emptyStringIfNil(s.TimeZone),
+		}
 	case "HostName":
 		pbs.Hostname = &mdmproto.HostnameSetting{
 			Hostname: emptyStringIfNil(s.HostName),
@@ -445,6 +488,12 @@ func settingToProto(s Setting) *mdmproto.Setting {
 		options := &mdmproto.MDMOptions{}
 		if v, ok := s.MDMOptions["ActivationLockAllowedWhileSupervised"]; ok {
 			options.ActivationLockAllowedWhileSupervised = v.(bool)
+		}
+		if v, ok := s.MDMOptions["BootstrapTokenAllowed"]; ok {
+			options.BootstrapTokenAllowed = v.(bool)
+		}
+		if v, ok := s.MDMOptions["PromptUserToAllowBootstrapTokenForAuthentication"]; ok {
+			options.PromptUserToAllowBootstrapTokenForAuthentication = v.(bool)
 		}
 		pbs.MdmOptions = &mdmproto.MDMOptionsSetting{
 			MdmOptions: options,
@@ -464,6 +513,10 @@ func settingToProto(s Setting) *mdmproto.Setting {
 	case "AppAnalytics":
 		pbs.AppAnalytics = &mdmproto.AppAnalyticsSetting{
 			Enabled: falseIfNil(s.Enabled),
+		}
+	case "SoftwareUpdateSettings":
+		pbs.SoftwareUpdateSettings = &mdmproto.SoftwareUpdateSettingsSetting{
+			RecommendationCadence: int64(zeroIntIfNil(s.RecommendationCadence)),
 		}
 	}
 	return &pbs

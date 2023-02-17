@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package mdmproto;
 
+option go_package = "github.com/micromdm/micromdm/mdm/mdm/internal/mdmproto";
+
 message CommandPayload {
   string command_uuid = 1;
   Command command = 2;
@@ -16,6 +18,7 @@ message Command {
      - CertificateList",
      - SecurityInfo
      - RestartDevice
+     - LOMSetupRequest
      - ShutDownDevice
      - StopMirroring
      - ClearRestrictionsPassword
@@ -69,6 +72,10 @@ message Command {
     RotateFileVaultKey rotate_filevault_key = 35;
     InstallEnterpriseApplication install_enterprise_application = 36;
     SetBootstrapToken set_bootstrap_token = 37;
+    SetRecoveryLock set_recovery_lock = 38;
+    VerifyRecoveryLock verify_recovery_lock = 39;
+    RefreshCellularPlans refresh_cellular_plans = 40;
+    LOMDeviceRequest lomDeviceRequestCommand = 41;
   }
 }
 
@@ -251,6 +258,19 @@ message RemoveMedia {
   string persistent_id = 3;
 }
 
+message LOMDeviceRequest {
+  repeated LOMDeviceRequestCommand requestList = 1;
+}
+
+message LOMDeviceRequestCommand {
+  string deviceDNSName = 1;
+	string deviceRequestType = 2;
+	string deviceRequestUUID = 3;
+	int64 lomProtocolVersion = 4;
+	repeated string primaryIPv6AddressList = 5;
+	repeated string secondaryIPv6AddressList = 6;
+}
+
 message Settings {
   repeated Setting settings = 1;
 }
@@ -271,6 +291,8 @@ message Setting {
   DiagnosticSubmissionSetting diagnostic_submission = 13;
   AppAnalyticsSetting app_analytics = 14;
   ApplicationConfigurationSetting application_configuration = 15;
+  TimeZoneSetting time_zone = 16;
+  SoftwareUpdateSettingsSetting software_update_settings = 17;
 }
 
 message VoiceRoamingSetting {
@@ -312,6 +334,14 @@ message DeviceNameSetting {
   string device_name = 1;
 }
 
+message TimeZoneSetting {
+  string time_zone = 1;
+}
+
+message SoftwareUpdateSettingsSetting {
+  int64 recommendation_cadence = 1;
+}
+
 message HostnameSetting {
   string hostname = 1;
 }
@@ -322,6 +352,8 @@ message MDMOptionsSetting {
 
 message MDMOptions {
   bool activation_lock_allowed_while_supervised = 1;
+  bool bootstrap_token_allowed = 2;
+  bool prompt_user_to_allow_bootstrap_token_for_authentication = 3;
 }
 
 message PasscodeLockGracePeriodSetting {
@@ -357,9 +389,21 @@ message SetFirmwarePassword {
   string current_password = 1;
   string new_password = 2;
   bool allow_oroms = 3;
+  bool request_requires_network_tether = 4;
 }
 
 message VerifyFirmwarePassword {
+  string password = 1;
+}
+
+message SetRecoveryLock {
+  string current_password = 1;
+  string new_password = 2;
+  bool allow_oroms = 3;
+  bool request_requires_network_tether = 4;
+}
+
+message VerifyRecoveryLock {
   string password = 1;
 }
 
@@ -376,6 +420,8 @@ message Update {
   string product_key = 1;
   string product_version = 2;
   string install_action = 3;
+  int64 max_user_deferrals = 4;
+  string priority = 5;
 }
 
 message ScheduleOSUpdateScan {
@@ -403,7 +449,6 @@ message SetBootstrapToken {
   string bootstrap_token = 1;
 }
 
-
 message ResultPayload {
   enum Status {
     Acknowledged = 0;
@@ -426,4 +471,8 @@ message ErrorChain {
   // values, as they may change between software releases.
   string error_domain = 3;
   int32  error_code = 4;
+}
+
+message RefreshCellularPlans {
+  string esim_server_url = 1;
 }

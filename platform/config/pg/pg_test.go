@@ -2,22 +2,23 @@ package pg
 
 import (
 	"context"
-	"testing"
+	"encoding/json"
 	"fmt"
 	"net/url"
-	"encoding/json"
-	
+	"testing"
+
 	"io/ioutil"
-	
+
 	"github.com/go-kit/kit/log"
 	"github.com/kolide/kit/dbutil"
 	_ "github.com/lib/pq"
 	"github.com/micromdm/micromdm/dep"
-	
-	"github.com/fullsailor/pkcs7"
+
+	//"github.com/fullsailor/pkcs7"
+	"github.com/micromdm/micromdm/platform/config"
+	"go.mozilla.org/pkcs7"
 	//"github.com/micromdm/micromdm/platform/pubsub"
 	"github.com/micromdm/micromdm/platform/pubsub/inmem"
-	"github.com/micromdm/micromdm/platform/config"
 )
 
 func Test_SavePushCert(t *testing.T) {
@@ -30,8 +31,8 @@ func Test_SavePushCert(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	
-	//serverConfig := 
+
+	//serverConfig :=
 }
 
 func Test_ApplyWrongDEPToken(t *testing.T) {
@@ -42,7 +43,7 @@ func Test_ApplyWrongDEPToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	
+
 	unwrapped, err := config.UnwrapSMIME(p7mBytes)
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +75,7 @@ func Test_GetNewDEPToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	
+
 	var certBytes []byte
 	if cert != nil {
 		certBytes = cert.Raw
@@ -89,7 +90,7 @@ func Test_GetNewDEPToken(t *testing.T) {
 	if certBytes == nil {
 		t.Fatal()
 	}
-	
+
 	// Expecting to currently have no tokens
 	if tokens != nil {
 		t.Fatal()
@@ -104,18 +105,18 @@ func Test_DEPKeyPairGeneratedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if (key == nil || cert == nil) {
+	if key == nil || cert == nil {
 		t.Fatal()
 	}
-	
+
 	key2, cert2, err := db.DEPKeypair(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if (key2 == nil || cert2 == nil) {
+	if key2 == nil || cert2 == nil {
 		t.Fatal()
 	}
-	
+
 	keyDescr := fmt.Sprintf("%d", key)
 	key2Descr := fmt.Sprintf("%d", key2)
 	certDescr := fmt.Sprintf("%d", cert.Raw)
@@ -134,7 +135,7 @@ func Test_ApplyDEPToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	
+
 	unwrapped, err := config.UnwrapSMIME(p7mBytes)
 	if err != nil {
 		t.Fatal(err)
@@ -183,7 +184,7 @@ func Test_DEPToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	
+
 	if len(tokens) >= 1 {
 		hasTokenConfig = true
 		conf.ConsumerSecret = tokens[0].ConsumerSecret
@@ -193,7 +194,6 @@ func Test_DEPToken(t *testing.T) {
 		// TODO: handle expiration
 	}
 
-	
 	hasTokenConfig = true
 	conf = dep.OAuthParameters{
 		ConsumerKey:    "CK_48dd68d198350f51258e885ce9a5c37ab7f98543c4a697323d75682a6c10a32501cb247e3db08105db868f73f2c972bdb6ae77112aea803b9219eb52689d42e6",
@@ -206,7 +206,6 @@ func Test_DEPToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts = append(opts, dep.WithServerURL(depsimurl))
-	
 
 	if !hasTokenConfig {
 		t.Fatal()
@@ -223,11 +222,11 @@ func setup(t *testing.T) *Postgres {
 	if err != nil {
 		t.Fatal(err)
 	}
-	
+
 	store, err := NewDB(db, inmem.NewPubSub())
 	if err != nil {
 		t.Fatal(err)
 	}
-	
+
 	return store
 }

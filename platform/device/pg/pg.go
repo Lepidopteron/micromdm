@@ -16,9 +16,9 @@ type Postgres struct{ db *sqlx.DB }
 
 func NewDB(db *sqlx.DB) (*Postgres, error) {
 	// Required for TIMESTAMP DEFAULT 0
-	_,err := db.Exec(`SET sql_mode = '';`)
-	
-	_,err = db.Exec(`CREATE TABLE IF NOT EXISTS `+tableName+` (
+	_, err := db.Exec(`SET sql_mode = '';`)
+
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS ` + tableName + ` (
 		    uuid VARCHAR(40) PRIMARY KEY,
 		    udid VARCHAR(40) DEFAULT '',
 		    serial_number VARCHAR(12) DEFAULT '',
@@ -47,17 +47,17 @@ func NewDB(db *sqlx.DB) (*Postgres, error) {
 		    last_seen TIMESTAMPTZ DEFAULT '1970-01-01 00:00:00+00'
 		);`)
 	if err != nil {
-	   return nil, errors.Wrap(err, "creating devices sql table failed")
+		return nil, errors.Wrap(err, "creating devices sql table failed")
 	}
-	
-	_,err = db.Exec(`CREATE TABLE IF NOT EXISTS uuid_cert_auth (
+
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS uuid_cert_auth (
 		    udid VARCHAR(40) PRIMARY KEY,
 		    cert_auth bytea DEFAULT NULL
 		);`)
 	if err != nil {
-	   return nil, errors.Wrap(err, "creating devices sql table failed")
+		return nil, errors.Wrap(err, "creating devices sql table failed")
 	}
-	
+
 	return &Postgres{db: db}, nil
 }
 
@@ -207,8 +207,17 @@ func (d *Postgres) DeviceBySerial(ctx context.Context, serial string) (*device.D
 	return &dev, errors.Wrap(err, "finding device by serial")
 }
 
+// GetBootstrapToken returns the Bootstrap Token for the device by udid
+func (d *Postgres) GetBootstrapToken(ctx context.Context, udid string) ([]byte, error) {
+	device, err := d.DeviceByUDID(ctx, udid)
+	if err != nil {
+		return nil, errors.Wrap(err, "lookup device by uuid")
+	}
+	return device.BootstrapToken, nil
+}
+
 func (d *Postgres) List(ctx context.Context, opt device.ListDevicesOption) ([]device.Device, error) {
-query, args, err := sq.StatementBuilder.PlaceholderFormat(sq.Dollar).
+	query, args, err := sq.StatementBuilder.PlaceholderFormat(sq.Dollar).
 		Select(columns()...).
 		From(tableName).
 		ToSql()
@@ -259,7 +268,7 @@ func (d *Postgres) SaveUDIDCertHash(ctx context.Context, udid, certHash []byte) 
 	if err != nil {
 		return errors.Wrap(err, "building update query for save udid cert hash")
 	}
-	
+
 	// MySql Convention
 	// Replace "ON DUPLICATE KEY UPDATE TABLE_NAME SET" to "ON DUPLICATE KEY UPDATE"
 	updateQuery = strings.Replace(updateQuery, "uuid_cert_auth", "", -1)
@@ -274,13 +283,13 @@ func (d *Postgres) SaveUDIDCertHash(ctx context.Context, udid, certHash []byte) 
 		).
 		Suffix(updateQuery).
 		ToSql()
-	
+
 	if err != nil {
 		return errors.Wrap(err, "building udid cert auth save query")
 	}
-	
+
 	_, err = d.db.ExecContext(ctx, query, args...)
-	
+
 	return errors.Wrap(err, "exec udid cert auth save in pg")
 }
 
@@ -291,7 +300,7 @@ func (d *Postgres) GetUDIDCertHash(ctx context.Context, udid []byte) ([]byte, er
 		From("uuid_cert_auth").
 		Where(sq.Eq{"udid": udid}).
 		ToSql()
-	
+
 	if err != nil {
 		return nil, errors.Wrap(err, "building sql")
 	}
@@ -301,12 +310,12 @@ func (d *Postgres) GetUDIDCertHash(ctx context.Context, udid []byte) ([]byte, er
 	if errors.Cause(err) == sql.ErrNoRows {
 		return nil, errors.Wrap(err, "udidCertAuthBucket not found!")
 	}
-	
+
 	certHash := i.CertAuth
 	if certHash == nil {
 		return nil, errors.Wrap(err, "certhash for udid is empty")
 	}
-	
+
 	return certHash, errors.Wrap(err, "finding uuid cert hash by udid")
 }
 

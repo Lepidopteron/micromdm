@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 
 	"github.com/go-kit/kit/log"
@@ -96,6 +97,10 @@ func JSONErrorDecoder(r *http.Response) error {
 	return errors.New(w.Error)
 }
 
+func EncodeEmptyRequest(c context.Context, r *http.Request, request interface{}) error {
+	return nil
+}
+
 func EncodeRequestWithToken(token string, next httptransport.EncodeRequestFunc) httptransport.EncodeRequestFunc {
 	return func(ctx context.Context, r *http.Request, request interface{}) error {
 		r.SetBasicAuth("micromdm", token)
@@ -103,9 +108,9 @@ func EncodeRequestWithToken(token string, next httptransport.EncodeRequestFunc) 
 	}
 }
 
-func CopyURL(base *url.URL, path string) *url.URL {
+func CopyURL(base *url.URL, appendPath string) *url.URL {
 	next := *base
-	next.Path = path
+	next.Path = path.Join(base.Path, appendPath)
 	return &next
 }
 

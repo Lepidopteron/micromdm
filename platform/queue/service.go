@@ -2,7 +2,7 @@ package queue
 
 import (
 	"context"
-	
+
 	"github.com/micromdm/micromdm/mdm"
 )
 

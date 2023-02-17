@@ -14,6 +14,7 @@ func (c *Command) MarshalPlist() (interface{}, error) {
 		"CertificateList",
 		"SecurityInfo",
 		"RestartDevice",
+		"LOMSetupRequest",
 		"ShutDownDevice",
 		"StopMirroring",
 		"ClearRestrictionsPassword",
@@ -228,6 +229,14 @@ func (c *Command) MarshalPlist() (interface{}, error) {
 			RequestType: c.RequestType,
 			RemoveMedia: c.RemoveMedia,
 		}, nil
+	case "LOMDeviceRequest":
+		return &struct {
+			RequestType string
+			*LOMDeviceRequest
+		}{
+			RequestType:      c.RequestType,
+			LOMDeviceRequest: c.LOMDeviceRequest,
+		}, nil
 	case "Settings":
 		// convert all the data plists into the dictionary inside settings before serialization.
 		for i, set := range c.Settings.Settings {
@@ -287,6 +296,22 @@ func (c *Command) MarshalPlist() (interface{}, error) {
 			RequestType:            c.RequestType,
 			VerifyFirmwarePassword: c.VerifyFirmwarePassword,
 		}, nil
+	case "SetRecoveryLock":
+		return &struct {
+			RequestType string
+			*SetRecoveryLock
+		}{
+			RequestType:     c.RequestType,
+			SetRecoveryLock: c.SetRecoveryLock,
+		}, nil
+	case "VerifyRecoveryLock":
+		return &struct {
+			RequestType string
+			*VerifyRecoveryLock
+		}{
+			RequestType:        c.RequestType,
+			VerifyRecoveryLock: c.VerifyRecoveryLock,
+		}, nil
 	case "SetAutoAdminPassword":
 		return &struct {
 			RequestType string
@@ -327,13 +352,13 @@ func (c *Command) MarshalPlist() (interface{}, error) {
 			RequestType:        c.RequestType,
 			RotateFileVaultKey: c.RotateFileVaultKey,
 		}, nil
-	case "SetBootstrapToken":
+	case "RefreshCellularPlans":
 		return &struct {
 			RequestType string
-			*SetBootstrapToken
+			*RefreshCellularPlans
 		}{
-			RequestType:       c.RequestType,
-			SetBootstrapToken: c.SetBootstrapToken,
+			RequestType:          c.RequestType,
+			RefreshCellularPlans: c.RefreshCellularPlans,
 		}, nil
 	default:
 		return nil, fmt.Errorf("mdm: unknown command RequestType, %s", c.RequestType)

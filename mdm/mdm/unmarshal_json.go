@@ -11,12 +11,14 @@ func (c *CommandRequest) UnmarshalJSON(data []byte) error {
 	var request = struct {
 		UDID        string `json:"udid"`
 		RequestType string `json:"request_type"`
+		CommandUUID string `json:"command_uuid"`
 	}{}
 	if err := json.Unmarshal(data, &request); err != nil {
 		return errors.Wrap(err, "mdm: unmarshal json command request")
 	}
 	c.UDID = request.UDID
 	c.Command = &Command{}
+	c.CommandUUID = request.CommandUUID
 	return c.Command.UnmarshalJSON(data)
 }
 
@@ -35,6 +37,7 @@ func (c *Command) UnmarshalJSON(data []byte) error {
 		"CertificateList",
 		"SecurityInfo",
 		"RestartDevice",
+		"LOMSetupRequest",
 		"ShutDownDevice",
 		"StopMirroring",
 		"ClearRestrictionsPassword",
@@ -220,6 +223,13 @@ func (c *Command) UnmarshalJSON(data []byte) error {
 		}
 		c.RemoveMedia = &payload
 		return nil
+	case "LOMDeviceRequest":
+		var payload LOMDeviceRequest
+		if err := json.Unmarshal(data, &payload); err != nil {
+			return errors.Wrapf(err, "mdm: unmarshal %s command json", c.RequestType)
+		}
+		c.LOMDeviceRequest = &payload
+		return nil
 	case "Settings":
 		var payload Settings
 		if err := json.Unmarshal(data, &payload); err != nil {
@@ -262,6 +272,20 @@ func (c *Command) UnmarshalJSON(data []byte) error {
 		}
 		c.VerifyFirmwarePassword = &payload
 		return nil
+	case "SetRecoveryLock":
+		var payload SetRecoveryLock
+		if err := json.Unmarshal(data, &payload); err != nil {
+			return errors.Wrapf(err, "mdm: unmarshal %s command json", c.RequestType)
+		}
+		c.SetRecoveryLock = &payload
+		return nil
+	case "VerifyRecoveryLock":
+		var payload VerifyRecoveryLock
+		if err := json.Unmarshal(data, &payload); err != nil {
+			return errors.Wrapf(err, "mdm: unmarshal %s command json", c.RequestType)
+		}
+		c.VerifyRecoveryLock = &payload
+		return nil
 	case "SetAutoAdminPassword":
 		var payload SetAutoAdminPassword
 		if err := json.Unmarshal(data, &payload); err != nil {
@@ -297,12 +321,12 @@ func (c *Command) UnmarshalJSON(data []byte) error {
 		}
 		c.RotateFileVaultKey = &payload
 		return nil
-	case "SetBootstrapToken":
-		var payload SetBootstrapToken
+	case "RefreshCellularPlans":
+		var payload RefreshCellularPlans
 		if err := json.Unmarshal(data, &payload); err != nil {
 			return errors.Wrapf(err, "mdm: unmarshal %s command json", c.RequestType)
 		}
-		c.SetBootstrapToken = &payload
+		c.RefreshCellularPlans = &payload
 		return nil
 	default:
 		return fmt.Errorf("mdm: unknown RequestType: %s", c.RequestType)

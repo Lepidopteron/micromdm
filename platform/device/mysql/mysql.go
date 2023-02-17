@@ -2,13 +2,13 @@ package mysql
 
 import (
 	"context"
-	"strings"
 	"database/sql"
+	"strings"
 	"time"
 
-	"github.com/pkg/errors"
-	"github.com/jmoiron/sqlx"
 	_ "github.com/go-sql-driver/mysql"
+	"github.com/jmoiron/sqlx"
+	"github.com/pkg/errors"
 	sq "gopkg.in/Masterminds/squirrel.v1"
 
 	"github.com/micromdm/micromdm/platform/device"
@@ -18,9 +18,9 @@ type Mysql struct{ db *sqlx.DB }
 
 func NewDB(db *sqlx.DB) (*Mysql, error) {
 	// Required for TIMESTAMP DEFAULT 0
-	_,err := db.Exec(`SET sql_mode = '';`)
-	
-	_,err = db.Exec(`CREATE TABLE IF NOT EXISTS `+tableName+` (
+	_, err := db.Exec(`SET sql_mode = '';`)
+
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS ` + tableName + ` (
 		    uuid VARCHAR(40) PRIMARY KEY,
 		    udid VARCHAR(40) DEFAULT '',
 		    serial_number VARCHAR(12) DEFAULT '',
@@ -49,17 +49,17 @@ func NewDB(db *sqlx.DB) (*Mysql, error) {
 		    last_seen TIMESTAMP DEFAULT 0
 		);`)
 	if err != nil {
-	   return nil, errors.Wrap(err, "creating devices sql table failed")
+		return nil, errors.Wrap(err, "creating devices sql table failed")
 	}
-	
-	_,err = db.Exec(`CREATE TABLE IF NOT EXISTS uuid_cert_auth (
+
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS uuid_cert_auth (
 		    udid VARCHAR(40) PRIMARY KEY,
 		    cert_auth BLOB DEFAULT NULL
 		);`)
 	if err != nil {
-	   return nil, errors.Wrap(err, "creating devices sql table failed")
+		return nil, errors.Wrap(err, "creating devices sql table failed")
 	}
-	
+
 	return &Mysql{db: db}, nil
 }
 
@@ -98,32 +98,31 @@ const tableName = "devices"
 
 func (d *Mysql) Save(ctx context.Context, device *device.Device) error {
 
-	// Make sure we take the time offset into account for "zero" dates	
+	// Make sure we take the time offset into account for "zero" dates
 	t := time.Now()
 	_, offset := t.Zone()
 	// Don't multiply by zero
-	if (offset <= 0) {
+	if offset <= 0 {
 		offset = 1
 	}
 	var min_timestamp_sec int64 = int64(offset) * 60 * 60 * 24
-	
-	if (device.DEPProfileAssignTime.IsZero() || device.DEPProfileAssignTime.Unix() < min_timestamp_sec) {
+
+	if device.DEPProfileAssignTime.IsZero() || device.DEPProfileAssignTime.Unix() < min_timestamp_sec {
 		device.DEPProfileAssignTime = time.Unix(min_timestamp_sec, 0)
 	}
-	
-	if (device.DEPProfilePushTime.IsZero() || device.DEPProfilePushTime.Unix() < min_timestamp_sec) {
+
+	if device.DEPProfilePushTime.IsZero() || device.DEPProfilePushTime.Unix() < min_timestamp_sec {
 		device.DEPProfilePushTime = time.Unix(min_timestamp_sec, 0)
 	}
-	
-	if (device.DEPProfileAssignedDate.IsZero() || device.DEPProfileAssignedDate.Unix() < min_timestamp_sec) {
+
+	if device.DEPProfileAssignedDate.IsZero() || device.DEPProfileAssignedDate.Unix() < min_timestamp_sec {
 		device.DEPProfileAssignedDate = time.Unix(min_timestamp_sec, 0)
 	}
-	
-	if (device.LastSeen.IsZero() || device.LastSeen.Unix() < min_timestamp_sec) {
+
+	if device.LastSeen.IsZero() || device.LastSeen.Unix() < min_timestamp_sec {
 		device.LastSeen = time.Unix(min_timestamp_sec, 0)
 	}
 
-	
 	updateQuery, args_update, err := sq.StatementBuilder.
 		PlaceholderFormat(sq.Question).
 		Update(tableName).
@@ -158,7 +157,7 @@ func (d *Mysql) Save(ctx context.Context, device *device.Device) error {
 	if err != nil {
 		return errors.Wrap(err, "building update query for device save")
 	}
-	
+
 	// MySql Convention
 	// Replace "ON DUPLICATE KEY UPDATE TABLE_NAME SET" to "ON DUPLICATE KEY UPDATE"
 	updateQuery = strings.Replace(updateQuery, tableName+" SET ", "", -1)
@@ -197,15 +196,15 @@ func (d *Mysql) Save(ctx context.Context, device *device.Device) error {
 		).
 		Suffix(updateQuery).
 		ToSql()
-	
+
 	var all_args = append(args, args_update...)
-	
+
 	if err != nil {
 		return errors.Wrap(err, "building device save query")
 	}
-	
+
 	_, err = d.db.ExecContext(ctx, query, all_args...)
-	
+
 	return errors.Wrap(err, "exec device save in mysql")
 }
 
@@ -221,7 +220,7 @@ func (d *Mysql) DeviceByUDID(ctx context.Context, udid string) (*device.Device, 
 	}
 
 	var dev device.Device
-	
+
 	err = d.db.QueryRowxContext(ctx, query, args...).StructScan(&dev)
 	if errors.Cause(err) == sql.ErrNoRows {
 		return nil, deviceNotFoundErr{}
@@ -240,14 +239,23 @@ func (d *Mysql) DeviceBySerial(ctx context.Context, serial string) (*device.Devi
 	if err != nil {
 		return nil, errors.Wrap(err, "building sql")
 	}
-	
+
 	var dev device.Device
 	err = d.db.QueryRowxContext(ctx, query, args...).StructScan(&dev)
 	if errors.Cause(err) == sql.ErrNoRows {
 		return nil, deviceNotFoundErr{}
 	}
 	return &dev, errors.Wrap(err, "finding device by serial")
-	
+
+}
+
+// GetBootstrapToken returns the Bootstrap Token for the device by udid
+func (d *Mysql) GetBootstrapToken(ctx context.Context, udid string) ([]byte, error) {
+	device, err := d.DeviceByUDID(ctx, udid)
+	if err != nil {
+		return nil, errors.Wrap(err, "lookup device by uuid")
+	}
+	return device.BootstrapToken, nil
 }
 
 func (d *Mysql) List(ctx context.Context, opt device.ListDevicesOption) ([]device.Device, error) {
@@ -255,9 +263,9 @@ func (d *Mysql) List(ctx context.Context, opt device.ListDevicesOption) ([]devic
 		PlaceholderFormat(sq.Question).
 		Select(columns()...).
 		From(tableName).
-		Where(sq.Or{sq.Expr("0=?",len(opt.FilterSerial)), sq.Eq{"serial_number": opt.FilterSerial}}).
+		Where(sq.Or{sq.Expr("0=?", len(opt.FilterSerial)), sq.Eq{"serial_number": opt.FilterSerial}}).
 		ToSql()
-		
+
 	if err != nil {
 		return nil, errors.Wrap(err, "building sql")
 	}
@@ -307,7 +315,7 @@ func (d *Mysql) SaveUDIDCertHash(ctx context.Context, udid, certHash []byte) err
 	if err != nil {
 		return errors.Wrap(err, "building update query for save udid cert hash")
 	}
-	
+
 	// MySql Convention
 	// Replace "ON DUPLICATE KEY UPDATE TABLE_NAME SET" to "ON DUPLICATE KEY UPDATE"
 	updateQuery = strings.Replace(updateQuery, "uuid_cert_auth SET ", "", -1)
@@ -322,15 +330,15 @@ func (d *Mysql) SaveUDIDCertHash(ctx context.Context, udid, certHash []byte) err
 		).
 		Suffix(updateQuery).
 		ToSql()
-	
+
 	var all_args = append(args, args_update...)
-	
+
 	if err != nil {
 		return errors.Wrap(err, "building udid cert auth save query")
 	}
-	
+
 	_, err = d.db.ExecContext(ctx, query, all_args...)
-	
+
 	return errors.Wrap(err, "exec udid cert auth save in mysql")
 }
 
@@ -341,7 +349,7 @@ func (d *Mysql) GetUDIDCertHash(ctx context.Context, udid []byte) ([]byte, error
 		From("uuid_cert_auth").
 		Where(sq.Eq{"udid": udid}).
 		ToSql()
-	
+
 	if err != nil {
 		return nil, errors.Wrap(err, "building sql")
 	}
@@ -351,12 +359,12 @@ func (d *Mysql) GetUDIDCertHash(ctx context.Context, udid []byte) ([]byte, error
 	if errors.Cause(err) == sql.ErrNoRows {
 		return nil, errors.Wrap(err, "udidCertAuthBucket not found!")
 	}
-	
+
 	certHash := i.CertAuth
 	if certHash == nil {
 		return nil, errors.Wrap(err, "certhash for udid is empty")
 	}
-	
+
 	return certHash, errors.Wrap(err, "finding uuid cert hash by udid")
 }
 

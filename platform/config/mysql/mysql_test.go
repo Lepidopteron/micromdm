@@ -2,50 +2,51 @@ package mysql
 
 import (
 	"context"
-	"testing"
+	"encoding/json"
 	"fmt"
 	"net/url"
-	"encoding/json"
-	
+	"testing"
+
 	"io/ioutil"
-	
+
 	"github.com/go-kit/kit/log"
-	"github.com/kolide/kit/dbutil"
 	_ "github.com/go-sql-driver/mysql"
+	"github.com/kolide/kit/dbutil"
 	"github.com/micromdm/micromdm/dep"
-	
-	"github.com/fullsailor/pkcs7"
+
+	//"github.com/fullsailor/pkcs7"
+	"github.com/micromdm/micromdm/platform/config"
+	"go.mozilla.org/pkcs7"
 	//"github.com/micromdm/micromdm/platform/pubsub"
 	"github.com/micromdm/micromdm/platform/pubsub/inmem"
-	"github.com/micromdm/micromdm/platform/config"
 )
 
 func Test_SavePushCert(t *testing.T) {
-	db,err := setup(t)
+	db, err := setup(t)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	
+
 	cert := []byte("Cert")
 	key := []byte("key")
 	err = db.SavePushCertificate(ctx, cert, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	
-	//serverConfig := 
+
+	//serverConfig :=
 }
 
 func Test_ApplyWrongDEPToken(t *testing.T) {
-	db,err := setup(t)
+	db, err := setup(t)
 	ctx := context.Background()
 
 	p7mBytes, err := ioutil.ReadFile("dep_token.p7m")
 	if err != nil {
 		t.Fatal(err)
 	}
-	
+
 	unwrapped, err := config.UnwrapSMIME(p7mBytes)
 	if err != nil {
 		t.Fatal(err)
@@ -70,14 +71,14 @@ func Test_ApplyWrongDEPToken(t *testing.T) {
 }
 
 func Test_GetNewDEPToken(t *testing.T) {
-	db,err := setup(t)
+	db, err := setup(t)
 	ctx := context.Background()
 
 	_, cert, err := db.DEPKeypair(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	
+
 	var certBytes []byte
 	if cert != nil {
 		certBytes = cert.Raw
@@ -92,7 +93,7 @@ func Test_GetNewDEPToken(t *testing.T) {
 	if certBytes == nil {
 		t.Fatal()
 	}
-	
+
 	// Expecting to currently have no tokens
 	if tokens != nil {
 		t.Fatal()
@@ -100,25 +101,25 @@ func Test_GetNewDEPToken(t *testing.T) {
 }
 
 func Test_DEPKeyPairGeneratedOnce(t *testing.T) {
-	db,err := setup(t)
+	db, err := setup(t)
 	ctx := context.Background()
 
 	key, cert, err := db.DEPKeypair(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if (key == nil || cert == nil) {
+	if key == nil || cert == nil {
 		t.Fatal()
 	}
-	
+
 	key2, cert2, err := db.DEPKeypair(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if (key2 == nil || cert2 == nil) {
+	if key2 == nil || cert2 == nil {
 		t.Fatal()
 	}
-	
+
 	keyDescr := fmt.Sprintf("%d", key)
 	key2Descr := fmt.Sprintf("%d", key2)
 	certDescr := fmt.Sprintf("%d", cert.Raw)
@@ -130,14 +131,14 @@ func Test_DEPKeyPairGeneratedOnce(t *testing.T) {
 
 func Test_ApplyDEPToken(t *testing.T) {
 	return
-	db,err := setup(t)
+	db, err := setup(t)
 	ctx := context.Background()
 
 	p7mBytes, err := ioutil.ReadFile("dep_token.p7m")
 	if err != nil {
 		t.Fatal(err)
 	}
-	
+
 	unwrapped, err := config.UnwrapSMIME(p7mBytes)
 	if err != nil {
 		t.Fatal(err)
@@ -172,9 +173,9 @@ func Test_ApplyDEPToken(t *testing.T) {
 }
 
 func Test_DEPToken(t *testing.T) {
-	db,err := setup(t)
+	db, err := setup(t)
 	ctx := context.Background()
-	
+
 	var (
 		conf           dep.OAuthParameters
 		hasTokenConfig bool
@@ -186,7 +187,7 @@ func Test_DEPToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	
+
 	if len(tokens) >= 1 {
 		hasTokenConfig = true
 		conf.ConsumerSecret = tokens[0].ConsumerSecret
@@ -196,7 +197,6 @@ func Test_DEPToken(t *testing.T) {
 		// TODO: handle expiration
 	}
 
-	
 	hasTokenConfig = true
 	conf = dep.OAuthParameters{
 		ConsumerKey:    "CK_48dd68d198350f51258e885ce9a5c37ab7f98543c4a697323d75682a6c10a32501cb247e3db08105db868f73f2c972bdb6ae77112aea803b9219eb52689d42e6",
@@ -209,7 +209,6 @@ func Test_DEPToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts = append(opts, dep.WithServerURL(depsimurl))
-	
 
 	if !hasTokenConfig {
 		t.Fatal()
@@ -225,7 +224,7 @@ func setup(t *testing.T) (*Mysql, error) {
 		dbutil.WithLogger(log.NewNopLogger()),
 		dbutil.WithMaxAttempts(1),
 	)
-	
+
 	if err != nil {
 		t.Fatal(err)
 	}

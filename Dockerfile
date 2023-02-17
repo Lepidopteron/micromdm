@@ -1,10 +1,13 @@
-FROM golang:latest as builder
+FROM golang:1.17 as builder
 
 WORKDIR /go/src/github.com/micromdm/micromdm/
 
+ARG TARGETARCH
+ARG TARGETOS
+
 ENV CGO_ENABLED=0 \
-	GOARCH=amd64 \
-	GOOS=linux
+	GOARCH=$TARGETARCH \
+	GOOS=$TARGETOS
 
 COPY . .
 

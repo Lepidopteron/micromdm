@@ -179,6 +179,11 @@ func switchCmd(args []string) error {
 		return err
 	}
 
+	if flagset.NFlag() == 0 {
+		flagset.Usage()
+		os.Exit(1)
+	}
+
 	return switchServerConfig(*flName)
 }
 func migrateCmd(args []string) error {
@@ -207,9 +212,7 @@ func validateServerURL(serverURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	u.Path = "/"
 	serverURL = u.String()
-
 	return serverURL, nil
 }
 
@@ -270,6 +273,9 @@ func switchServerConfig(name string) error {
 	clientCfg, err := loadClientConfig()
 	if err != nil {
 		return err
+	}
+	if name == "" {
+		return errors.New("bad input: name can't be empty.")
 	}
 	if _, ok := clientCfg.Servers[name]; !ok {
 		return fmt.Errorf("no server named \"%s\" found", name)
