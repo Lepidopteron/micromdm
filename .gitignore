@@ -20,3 +20,5 @@ service.systemd
 gh-md-toc
 .gitlab-ci.yml
 docker-entrypoint.sh
+.idea/.gitignore
+.idea/sqldialects.xml
